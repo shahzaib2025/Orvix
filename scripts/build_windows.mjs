@@ -33,7 +33,7 @@ function brokenNsisCache() {
   return null;
 }
 
-let status = build(["--win", "nsis"]);
+let status = build(["--win", "nsis", ...(process.argv.includes("--publish") ? ["--publish", "always"] : [])]);
 if (status !== 0 && existsSync(appDirectory)) {
   const cacheDirectory = brokenNsisCache();
   if (cacheDirectory) {

@@ -208,6 +208,22 @@ export type AgentNotificationKind = 'completed' | 'failed' | 'stopped' | 'questi
 export type AgentNotificationItem = { id: string; kind: AgentNotificationKind; taskId: string; requestId: string; questionId?: string; approvalId?: string; title: string; body: string; createdAt: number; readAt: number | null; delivery: 'suppressed' | 'shown' | 'failed' | 'unsupported' | 'requested'; deliveryError?: string };
 export type AgentNotificationFeed = { items: AgentNotificationItem[]; storageError: string | null };
 export type NotificationOpenTarget = { type: 'tiny-agent'; ruleId: string | null } | ({ type: 'agent'; notificationId: string; eventKind: AgentNotificationKind; taskId: string; requestId: string; questionId?: string; approvalId?: string });
+export type UpdatePhase = 'idle' | 'dev' | 'checking' | 'available' | 'downloading' | 'ready' | 'installing' | 'up-to-date' | 'error';
+export type UpdateState = {
+  phase: UpdatePhase;
+  supported: boolean;
+  currentVersion: string;
+  availableVersion: string;
+  releaseNotes: string;
+  progress: number;
+  transferred: number;
+  total: number;
+  bytesPerSecond: number;
+  checkedAt: number;
+  error: string;
+  busy: boolean;
+};
+export type UpdateInstallResult = { ok: boolean; reason?: string; message?: string };
 
 declare global {
   interface Window {
@@ -246,6 +262,11 @@ declare global {
       close: () => Promise<void>;
       confirmClose?: () => Promise<void>;
       onCloseRequested?: (callback: () => void) => () => void;
+      getUpdateState?: () => Promise<UpdateState>;
+      checkForUpdates?: () => Promise<UpdateState>;
+      downloadUpdate?: () => Promise<UpdateState>;
+      installUpdate?: () => Promise<UpdateInstallResult>;
+      onUpdateState?: (callback: (state: UpdateState) => void) => () => void;
       listScreenSources: () => Promise<{id:string;name:string;kind:'screen'|'window';thumbnail:string}[]>;
       selectScreenSource: (id:string|null) => Promise<void>;
       setPetCaptureExcluded: (active:boolean,lease?:string) => Promise<string|null>;

@@ -4,6 +4,11 @@ copyright: Copyright © 2026 Orvix
 directories:
   buildResources: build
   output: release
+publish:
+  provider: github
+  owner: shahzaib2025
+  repo: Orvix
+  releaseType: release
 files:
   - dist/**/*
   - electron/**/*

@@ -421,23 +421,52 @@ function messagesFor(route, history, readImage, instructions = instructionsFor()
       }
       return content.map(part => part?.type === 'text' ? { type: 'input_text', text: part.text } : part);
     };
-    const rawResponses = prepared.map(item => {
-      if (!item || typeof item !== 'object') return null;
+    const rawResponses = [];
+    for (const item of prepared) {
+      if (!item || typeof item !== 'object') continue;
       if (item.type) {
-        if (!RESPONSES_INPUT_TYPES.has(item.type)) return null;
-        if (item.type === 'message') return { ...item, content: responsesContent(item.content) };
-        if (item.type === 'function_call') return { ...item, arguments: ensureValidJsonArguments(item.arguments) };
-        return item;
+        if (!RESPONSES_INPUT_TYPES.has(item.type)) continue;
+        if (item.type === 'message') rawResponses.push({ ...item, content: responsesContent(item.content) });
+        else if (item.type === 'function_call') rawResponses.push({ ...item, arguments: ensureValidJsonArguments(item.arguments) });
+        else rawResponses.push(item);
+        continue;
       }
-      if (item.role) {
-        return {
-          type: 'message',
-          role: item.role,
-          content: responsesContent(item.content)
-        };
+      const role = typeof item.role === 'string' ? item.role.trim().toLowerCase() : '';
+      if (!role) continue;
+      // Chat-shaped history cannot travel as-is: role 'tool' and assistant
+      // tool_calls are not Responses input types, and a provider rejects the
+      // whole request with "`input[N]` did not match any supported type".
+      // Translate them into the canonical call/output pair instead.
+      if (role === 'tool') {
+        const callId = typeof item.tool_call_id === 'string' ? item.tool_call_id
+          : typeof item.call_id === 'string' ? item.call_id : '';
+        if (!callId) continue;
+        const output = responsesContent(item.content);
+        rawResponses.push({
+          type: 'function_call_output',
+          call_id: callId,
+          output: typeof output === 'string' ? output : JSON.stringify(output ?? ''),
+        });
+        continue;
       }
-      return null;
-    }).filter(Boolean);
+      const calls = role === 'assistant' && Array.isArray(item.tool_calls) ? item.tool_calls : [];
+      const content = responsesContent(item.content);
+      const hasContent = typeof content === 'string' ? content.length > 0 : Array.isArray(content) && content.length > 0;
+      if (hasContent || calls.length === 0) {
+        rawResponses.push({ type: 'message', role, content: content ?? '' });
+      }
+      for (const call of calls) {
+        const callId = typeof call?.id === 'string' ? call.id : '';
+        const name = typeof call?.function?.name === 'string' ? call.function.name : '';
+        if (!callId || !name) continue;
+        rawResponses.push({
+          type: 'function_call',
+          call_id: callId,
+          name,
+          arguments: ensureValidJsonArguments(call.function.arguments),
+        });
+      }
+    }
     return sanitizeResponsesInput(rawResponses);
   }
   return prepared.filter(item => {

@@ -16,6 +16,15 @@ const desktop = {
   },
   close: () => ipcRenderer.invoke("orvix:close"),
   confirmClose: () => ipcRenderer.invoke("orvix:confirm-close"),
+  getUpdateState: () => ipcRenderer.invoke('orvix:update-state'),
+  checkForUpdates: () => ipcRenderer.invoke('orvix:update-check'),
+  downloadUpdate: () => ipcRenderer.invoke('orvix:update-download'),
+  installUpdate: () => ipcRenderer.invoke('orvix:update-install'),
+  onUpdateState: callback => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('orvix:update-state', listener);
+    return () => ipcRenderer.removeListener('orvix:update-state', listener);
+  },
   onCloseRequested: callback => {
     const listener = () => callback();
     ipcRenderer.on("orvix:close-requested", listener);

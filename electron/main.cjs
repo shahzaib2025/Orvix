@@ -86,6 +86,7 @@ const { manageWindow, getForegroundHandle } = require("./window-control.cjs");
 const {createFastFiles,registerFastFilesIpc,guardedFileWindowAction}=require('./fast-files.cjs');
 const { windowActionResult } = require("./fast-windows.cjs");
 const { createYoutubeControl } = require("./youtube-control.cjs");
+const { createUpdateService } = require("./updater.cjs");
 const { createBrowserManager } = require('./browser/browser-manager.cjs');
 const { registerBrowserIpc } = require('./browser/browser-ipc.cjs');
 const { createFastWork } = require('./fast-work.cjs');
@@ -190,6 +191,7 @@ const sessionSafety = require('./session-safety.cjs').installSessionSafety({
 });
 app.whenReady().then(()=>sessionSafety.start());
 app.on('will-quit',()=>sessionSafety.stop());
+app.on('will-quit', () => updateService?.stop());
 app.on('will-quit', () => companionMemory.close());
 const { installWhatsAppService, stopWhatsAppService, checkWhatsAppHealth } = require('./whatsapp-service.cjs');
 installWhatsAppService({ ipcMain, app, getMainWindow: () => mainWindow });
@@ -234,6 +236,7 @@ const PET_WINDOW_HEIGHT = 430;
 const PET_LEFT = 92;
 const PET_TOP = 184;
 let mainWindow = null;
+let updateService = null;
 let browserManager = null;
 registerBrowserIpc({
   ipcMain,
@@ -1924,6 +1927,15 @@ if (ownsInstance) {
       }, onUpdate: value => tinyAgents?.ingestSensors(value) });
      refreshTinySensors();
     createWindow();
+    updateService = createUpdateService({
+      app,
+      ipcMain,
+      isBusy: () => isAnyAgentRunning() || liveVoiceProfiles.size > 0,
+      onChange: state => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:update-state', state);
+      },
+    });
+    updateService.start();
     void warmLiveToken().catch(() => {});
     mobilePreviewBridge = startMobilePreviewBridge({ getWindow: () => mainWindow, logger: console });
     if (petWindow && !petWindow.isDestroyed()) startDesktopActivityMonitor();

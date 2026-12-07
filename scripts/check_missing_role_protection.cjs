@@ -53,6 +53,34 @@ test('messagesFor and requestBody strip cross-route role-less items on chat and 
   assert.deepEqual(anthropicMessages.map(m => m.role), ['user', 'assistant']);
 });
 
+test('messagesFor translates chat-shaped tool history into Responses call/output pairs', () => {
+  const chatHistory = [
+    { role: 'user', content: 'Analyze this' },
+    { role: 'assistant', content: 'Reading.', tool_calls: [
+      { id: 'c1', type: 'function', function: { name: 'read', arguments: '{"file":"a.js"}' } },
+      { id: 'c2', type: 'function', function: { name: 'grep', arguments: '{"query":"x"}' } },
+    ] },
+    { role: 'tool', tool_call_id: 'c1', content: 'a.js body' },
+    { role: 'tool', tool_call_id: 'c2', content: 'grep hits' },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c3', type: 'function', function: { name: 'write', arguments: '{"file":"b.js"}' } }] },
+    { role: 'tool', tool_call_id: 'c3', content: 'wrote b.js' },
+    { role: 'assistant', content: 'Done.' },
+  ];
+
+  const items = messagesFor('responses', chatHistory, null, 'system prompt');
+  assert.equal(items.every(i => ['message', 'function_call', 'function_call_output'].includes(i.type)), true);
+  assert.equal(items.some(i => i.role === 'tool'), false);
+  assert.equal(items.some(i => 'tool_calls' in i), false);
+  assert.deepEqual(items.map(i => i.type), [
+    'message', 'message', 'function_call', 'function_call', 'function_call_output',
+    'function_call_output', 'function_call', 'function_call_output', 'message',
+  ]);
+  assert.equal(items.some(i => i.type === 'message' && i.content === ''), false);
+  const outputs = items.filter(i => i.type === 'function_call_output');
+  assert.equal(outputs.length, 3);
+  assert.equal(outputs.every(o => items.some(c => c.type === 'function_call' && c.call_id === o.call_id)), true);
+});
+
 test('isCorruptedSessionError matches missing role field 400 errors and rejects unrelated failures', () => {
   assert.equal(isCorruptedSessionError(MISSING_ROLE_ERROR), true);
   assert.equal(isCorruptedSessionError({ message: 'messages[12].role: required', statusCode: 422 }), true);

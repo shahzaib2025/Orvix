@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   Monitor,
   Palette,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   Smartphone,
@@ -23,6 +24,7 @@ import DesktopBarSettings from './DesktopBarSettings';
 import PetSettings from './PetSettings';
 import PcMonitorSettings from './PcMonitorSettings';
 import MobileAccessSettings from './MobileAccessSettings';
+import { AboutUpdates } from './AboutUpdates';
 import SubagentSettings from './SubagentSettings';
 import TimelineSettings from './TimelineSettings';
 import AgentBehaviorsPage from './AgentBehaviorsPage';
@@ -61,7 +63,8 @@ type SettingsTabId =
   | 'memories'
   | 'desktop'
   | 'mobile'
-  | 'system';
+  | 'system'
+  | 'about';
 
 interface NavItem {
   id: SettingsTabId;
@@ -145,6 +148,13 @@ const NAV_ITEMS: readonly NavItem[] = [
     group: 'Connectivity & System',
     description: 'Windows login launch behavior, local storage details, and preference resets.',
     icon: HardDrive,
+  },
+  {
+    id: 'about',
+    label: 'About & Updates',
+    group: 'Connectivity & System',
+    description: 'Installed version, update checks, and the restart-to-install step.',
+    icon: RefreshCw,
   },
 ];
 
@@ -1087,6 +1097,10 @@ export default function SettingsPage({ projects, reduceMotion, setReduceMotion }
               <div className="settings-stack">
                 <MobileAccessSettings />
               </div>
+            )}
+
+            {activeTab === 'about' && (
+              <AboutUpdates />
             )}
 
             {activeTab === 'system' && (
