@@ -5,6 +5,7 @@ function load(file){
  const loaded=new Module(path.resolve('report-test-fixture.cjs'),module);loaded.filename=loaded.id;loaded.paths=module.paths;loaded._compile(code,loaded.filename);return loaded.exports;
 }
 const {parseAgentReport,splitTableRow}=load('src/components/agentReportParser.ts');
+const {containsApiKey,extractProviderKey,isApiKeyCheck,maskApiKeys,redactApiKeys}=load('src/components/agentSecrets.ts');
 const Report=load('src/components/AgentReport.tsx').default;
 const render=(text,keyCheck=false)=>renderToStaticMarkup(React.createElement(Report,{text,keyCheck}));
 test('section ranges include nested headings and stop at equal or higher headings',()=>{
@@ -70,4 +71,44 @@ test('restored historical replies need no migration',()=>{
 test('specialized API-access reports retain their existing presentation',()=>{
  assert.match(render("Zen free-model access through Orvix's direct API:\n- Model: available\n\nNote",true),/OpenCode Zen access report/);
  const html=render('Provider: key accepted\n\n## Detail\nActual observation',true);assert.match(html,/Authentication confirmed/);assert.match(html,/Copy section: Detail/);
+});
+test('a saved Zen key reads as active in the Zen report',()=>{
+ const html=render("Zen free-model access through Orvix's direct API:\n- Model: available\n\nKey saved for OpenCode Zen as \"Pasted in chat\". It is stored in provider key storage, not the chat history. OpenCode Zen models can now use it. The access check passed.",true);
+ assert.match(html,/PROVIDER KEY/);assert.match(html,/Saved and active/);assert.match(html,/Saved<\/span>/);
+});
+test('a saved key reads as active instead of a bare authentication check',()=>{
+ const html=render('Groq: key accepted (HTTP 200). Access confirmed.\n\nKey saved for Groq as "Pasted in chat". Groq models can now use it. The access check passed.',true);
+ assert.match(html,/PROVIDER KEY/);assert.match(html,/Saved and active/);assert.match(html,/Saved<\/span>/);
+ const already=render('Groq: key accepted (HTTP 200).\n\nKey already saved for Groq as "Pasted in chat".',true);
+ assert.match(already,/Already active/);assert.match(already,/Active<\/span>/);
+ const failed=render('Groq: key accepted (HTTP 200).\n\nThe key is valid, but Orvix could not save it: .env is read-only.',true);
+ assert.match(failed,/Checked, not saved/);assert.doesNotMatch(failed,/agent-access-ok/);
+ const unverified=render('Kilo model listings are public and cannot verify a key.\n\nKey saved for Kilo as "Pasted in chat". Kilo models can now use it. The access check could not verify generation; the first real request will test it.',true);
+ assert.match(unverified,/<h2>Kilo<\/h2>/);assert.match(unverified,/Saved; first request will verify/);
+});
+test('free-model catalog questions are not presented as credential reports',()=>{
+ for(const prompt of ['chk groq free models','check free models','list Groq free models','chk routeway free models']) assert.equal(isApiKeyCheck(prompt),false,prompt);
+ assert.equal(isApiKeyCheck('Check my Groq API key'),true);
+ assert.equal(isApiKeyCheck('verify my saved Cerebras token'),true);
+});
+test('a pasted key stays agent content unless the user asks for a check',()=>{
+ const key=`gsk_${'a'.repeat(48)}`;
+ assert.equal(containsApiKey(key),true);
+ assert.equal(containsApiKey('ordinary task text'),false);
+ assert.deepEqual(extractProviderKey(`Groq key ${key}`),{key,tier:'groq'});
+ assert.equal(extractProviderKey('ordinary task text'),null);
+ assert.equal(isApiKeyCheck(key),false);
+ assert.equal(isApiKeyCheck(`Bearer ${key}`),false);
+ assert.equal(isApiKeyCheck(`here is the key ${key} add it into the project`),false);
+ assert.equal(isApiKeyCheck(`check my Groq key ${key}`),true);
+ const requesty=`rqsty-sk-${'a'.repeat(32)}`;
+ assert.equal(containsApiKey(requesty),true);
+ assert.equal(isApiKeyCheck(`check my Requesty key ${requesty}`),true);
+ assert.equal(redactApiKeys(`key ${requesty}`),'key [API key redacted]');
+ assert.match(maskApiKeys(requesty),/^rqsty-…/);
+ const masked=maskApiKeys(`Groq key ${key}`);
+ assert.ok(masked.startsWith('Groq key gsk_aa'));
+ assert.ok(masked.endsWith('aaaa'));
+ assert.ok(!masked.includes(key));
+ assert.equal(redactApiKeys(masked),masked);
 });

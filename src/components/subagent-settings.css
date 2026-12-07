@@ -1,0 +1,244 @@
+.subagent-settings {
+  display: block;
+}
+
+.subagent-profile-list {
+  display: grid;
+  gap: 1px;
+  margin: 14px 0 18px;
+  border-top: 1px solid #303030;
+}
+
+.subagent-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid #2b2b2b;
+}
+
+.subagent-profile-color {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.subagent-profile-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.subagent-profile-copy strong {
+  display: block;
+  color: #ededed;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.subagent-profile-copy span {
+  display: block;
+  margin-top: 2px;
+  color: #8f8f94;
+  font-size: 10px;
+}
+
+.subagent-profile-copy p {
+  overflow: hidden;
+  margin: 3px 0 0;
+  color: #77777d;
+  font-size: 10px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-profile-edit,
+.subagent-profile-delete,
+.subagent-profile-form-head button {
+  flex: none;
+  padding: 5px 8px;
+  border: 1px solid #3a3a3d;
+  border-radius: 6px;
+  background: transparent;
+  color: #b9b9bd;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.subagent-profile-edit:hover,
+.subagent-profile-form-head button:hover {
+  border-color: #55565c;
+  background: #ffffff08;
+  color: #fff;
+}
+
+.subagent-profile-delete:hover {
+  border-color: #614047;
+  background: #332124;
+  color: #e9a6ad;
+}
+
+.subagent-profile-empty {
+  margin: 12px 0 18px;
+  color: #85858a;
+  font-size: 11px;
+}
+
+.subagent-profile-form {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #303030;
+}
+
+.subagent-profile-form-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.subagent-profile-form-head strong {
+  color: #e8e8e8;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.subagent-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.subagent-profile-grid label {
+  display: grid;
+  gap: 5px;
+  color: #b7b7bb;
+  font-size: 10px;
+  font-weight: 550;
+}
+
+.subagent-profile-grid label.is-wide {
+  grid-column: 1 / -1;
+}
+
+.subagent-profile-grid input,
+.subagent-profile-grid select,
+.subagent-profile-grid textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid #3b3b3f;
+  border-radius: 7px;
+  outline: none;
+  background: #232325;
+  color: #ededed;
+  font: inherit;
+  font-size: 11px;
+}
+
+.subagent-profile-grid textarea {
+  resize: vertical;
+  min-height: 78px;
+  line-height: 1.5;
+}
+
+.subagent-profile-grid input:focus,
+.subagent-profile-grid select:focus,
+.subagent-profile-grid textarea:focus {
+  border-color: #777a86;
+  box-shadow: 0 0 0 2px #8f9ad622;
+}
+
+.subagent-profile-grid input[type="color"] {
+  height: 31px;
+  padding: 3px;
+  cursor: pointer;
+}
+
+.subagent-field-note {
+  color: #707076;
+  font-size: 9px;
+  font-weight: 400;
+}
+
+.subagent-profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.subagent-profile-actions .primary-button {
+  min-height: 29px;
+  padding: 5px 11px;
+  border: 1px solid #4b4d58;
+  border-radius: 7px;
+  background: #30323a;
+  color: #f1f1f3;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.subagent-profile-actions .primary-button:hover {
+  background: #3a3d47;
+}
+
+.subagent-profile-actions .primary-button:disabled {
+  cursor: wait;
+  opacity: .55;
+}
+
+.subagent-profile-actions span {
+  color: #96969b;
+  font-size: 10px;
+}
+
+@media (max-width: 620px) {
+  .subagent-profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.swarm-settings-divider {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.swarm-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.swarm-settings-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+  color: #b4b4bb;
+}
+
+.swarm-settings-grid input[type="number"],
+.swarm-settings-grid select {
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(24, 24, 27, 0.9);
+  color: #f4f4f5;
+  font: inherit;
+  font-size: 12px;
+}
+
+.swarm-settings-toggle {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 9px !important;
+  padding-top: 16px;
+}

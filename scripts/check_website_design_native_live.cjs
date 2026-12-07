@@ -34,11 +34,11 @@ let engine, timer;
   await engine.workspaces.open('native-smoke', project, async () => true);
   timer = setTimeout(() => engine.cancel('native-smoke'), 300000);
   const started = Date.now();
-  const response = await engine.run({ taskId: 'native-smoke', requestId: 'inspect', modelId: model.id, thinkingVariant: 'low', accessMode: 'Full access', accessModeVersion: 2, designReviewMode: 'fast', messages: [{ role: 'user', content: 'Inspect the existing local website without editing it. Start the managed preview using orvix_visual_start_preview_server with command "node server.cjs" in the approved project. Use its returned url when ready; if starting, repeat the same tool, never guess a port. Capture desktop and mobile using orvix_visual_preview_website with workflow [{"action":"click","selector":"#check"},{"action":"assert","assertion":{"kind":"text","selector":"#status","expected":"Checked"}}]. Report the observed result briefly. Do not use bash, install packages or change files.' }] });
+  const response = await engine.run({ taskId: 'native-smoke', requestId: 'inspect', modelId: model.id, thinkingVariant: 'low', accessMode: 'Full access', accessModeVersion: 2, designReviewMode: 'fast', messages: [{ role: 'user', content: 'Inspect the existing local website without editing it. Start the managed preview using orvix_visual_preview_server with command "node server.cjs" in the approved project. Use its returned url when ready; if starting, repeat the same tool, never guess a port. Capture desktop and mobile using orvix_visual_preview with workflow [{"action":"click","selector":"#check"},{"action":"assert","assertion":{"kind":"text","selector":"#status","expected":"Checked"}}]. Report the observed result briefly. Do not use bash, install packages or change files.' }] });
   result.durationMs = Date.now() - started; result.text = response.text; result.usage = response.usage; result.verification = response.verification;
   const completed = result.events.filter(event => event.type === 'tool' && event.phase === 'completed' && !event.failed);
-  assert.ok(completed.some(event => event.name.includes('start_preview_server')));
-  assert.ok(completed.some(event => event.name.includes('preview_website')));
+  assert.ok(completed.some(event => event.name.includes('preview_server')));
+  assert.ok(completed.some(event => event.name.includes('preview')));
   assert.ok(response.text.trim());
   const checks = response.verification.checks.filter(check => !check.stale);
   const flows = checks.filter(check => check.phase === 'user_flow');
@@ -48,7 +48,7 @@ let engine, timer;
   assert.ok(views.every(view => view.workflow?.status === 'passed' && !view.metrics.horizontalOverflow
     && view.workflow.steps.some(step => step.action === 'click' && step.selector === '#check' && step.status === 'performed')
     && view.workflow.steps.some(step => step.action === 'assert' && step.selector === '#status' && step.actual === 'Checked' && step.status === 'passed')));
-  for (const url of new Set(checks.map(check => check.command.replace(/^preview_website /, '')))) {
+  for (const url of new Set(checks.map(check => check.command.replace(/^preview /, '')))) {
     let reachable = true;
     for (let attempt = 0; attempt < 10 && reachable; attempt++) {
       try { await fetch(url, { signal: AbortSignal.timeout(1000) }); await new Promise(resolve => setTimeout(resolve, 250)); }

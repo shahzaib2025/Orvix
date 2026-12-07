@@ -36,7 +36,18 @@ export function weatherScope(text: string, history: { role: string; text: string
   // a known city must not silently consume a request for another city too.
   if (/\b(?:India|Pakistan|Nepal|United States|USA|UK|Japan|Australia)\b|ভারত|পাকিস্তান|নেপাল|জাপান/i.test(text)) return [];
   const listed = text.split(/\s+(?:and|ও|এবং|আর)\s+|,/i);
-  if (explicit.length && listed.length > 1 && listed.slice(1).some(part => !weatherLocation(part) && /[\p{L}]{2,}/u.test(part) && !/^\s*(?:Bangladesh|বাংলাদেশ)[।?!.\s]*$/i.test(part))) return [];
+  // Reject a scope only when a listed segment looks like an unnamed place.
+  // A trailing clause such as "then compare their temperatures" must not
+  // discard the known cities before it.
+  const unknownPlace = listed.some(part => {
+    if (/^\s*(?:then|compare|tell|give|reply|answer|say|also|after|before)\b|তারপর|তুলনা|বলো|বলুন|উত্তর/i.test(part)) return false;
+    const clean = part.replace(/[।.!?].*$/s, '')
+      .replace(/\b(?:weather|forecast|report|temperature|temperatures|the|a|an|in|for|of|and|please|current|today|now|check|show)\b|আবহাওয়া|আবহাওয়|ওয়েদার|ওয়েদার|তাপমাত্রা|রিপোর্ট|দাও|দিন|দেখ|চেক/gi, ' ')
+      .replace(/[^\p{L}\p{N}\s'’-]/gu, ' ').replace(/\s+/g, ' ').trim();
+    if (!clean || weatherLocation(clean) || /^(?:Bangladesh|বাংলাদেশ)$/i.test(clean)) return false;
+    return clean.split(/\s+/).length <= 3;
+  });
+  if (explicit.length && listed.length > 1 && unknownPlace) return [];
   const allDivisions = /(?:all|every|eight|8|সব|সকল|আট|৮).{0,35}(?:divisions?|বিভাগ)|(?:divisions?|বিভাগ).{0,25}(?:সব|সবগুলো|all|eight|8|আট|৮)|\bdivisions?\s*(?:gula(?:r)?|gulo(?:r)?)\b|বিভাগ(?:গুলো|গুলা|গুলোর|গুলার)/i.test(text);
   if (allDivisions) {
     const qualifier=text.match(/\b(?:in|of|for)\s+([\p{L}\p{M}][\p{L}\p{M}\s]*)/iu)?.[1]?.replace(/\b(?:all|every|the|eight|divisions?|weather|forecast|report|today|current|please|give|me)\b/gi,'').trim();

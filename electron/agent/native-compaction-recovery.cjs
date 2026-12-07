@@ -1,11 +1,24 @@
 const { details } = require('./provider-failure.cjs');
 
+const CORRUPTED_ROLE_PATTERN = /(?:missing\s+role\s+field|messages(?:\[\d+\]|\.\d+)\.role|invalid_request_error[^\n]*(?:missing|required)\s+role)/i;
+
+function isCorruptedSessionError(error) {
+  if (!error) return false;
+  const info = details(error);
+  const message = String(error?.message ?? error ?? '');
+  if (![null, 400, 422].includes(info.statusCode)) return false;
+  return CORRUPTED_ROLE_PATTERN.test(message);
+}
+
 // No summarizer request, new provider, or replay of the old execution prompt.
 // The original native session remains the authoritative, complete transcript.
 function compactionCheckpoint(messages, error, pendingTools = {}) {
   const last = messages.findLast(message => message.info?.role === 'assistant');
-  if (details(error).kind !== 'access' || !/free tier can only be used (?:from )?(?:with)?in OpenCode/i.test(error.message)
-    || last?.info?.agent !== 'compaction' || last.info.summary !== true || !last.info.error) return null;
+  const accessCompactionRejection = details(error).kind === 'access'
+    && /free tier can only be used (?:from )?(?:with)?in OpenCode/i.test(error.message)
+    && last?.info?.agent === 'compaction' && last.info.summary === true && Boolean(last.info.error);
+  const corruptedSession = isCorruptedSessionError(error) && messages.length > 0;
+  if (!accessCompactionRejection && !corruptedSession) return null;
   if (Object.keys(pendingTools).length || messages.some(message => (message.parts ?? []).some(part =>
     part.type === 'tool' && !['completed', 'error'].includes(part.state?.status)))) return null;
   const clip = (value, limit) => {
@@ -41,4 +54,4 @@ function compactionCheckpoint(messages, error, pendingTools = {}) {
     + 'A completed tool does not prove the entire task is done. Verification may be stale.\n' + selected.join('\n');
 }
 
-module.exports = { compactionCheckpoint };
+module.exports = { compactionCheckpoint, isCorruptedSessionError };

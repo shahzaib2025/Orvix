@@ -17,7 +17,7 @@ for (const run of report.runs) {
   if (!records.length) continue;
   const previews = [], failures = [], seen = new Set();
   for (const record of records) {
-    if (record.kind !== 'tool' || !['orvix_visual_preview_website','preview_website'].includes(record.name)) continue;
+    if (record.kind !== 'tool' || !['orvix_visual_preview','preview','orvix_visual_preview_website','preview_website'].includes(record.name)) continue;
     const raw = fs.readFileSync(path.join(base, 'blobs', record.outputHash + '.txt'), 'utf8');
     let result; try { result = JSON.parse(raw); } catch { failures.push({ at: record.recordedAt, message: raw }); continue; }
     if (!result.views) { failures.push({ at: record.recordedAt, result }); continue; }

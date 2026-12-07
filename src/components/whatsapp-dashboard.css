@@ -1,0 +1,1126 @@
+/* ==========================================================================
+   WhatsApp Dashboard - Ultra Premium, Non-Boxy Design System (Matte & Clean)
+   Matches Orvix obsidian & slate theme with crisp emerald accents (No glow effects)
+   ========================================================================== */
+
+:root {
+  --wa-emerald: #25d366;
+  --wa-emerald-light: #4ade80;
+  --wa-emerald-subtle: rgba(37, 211, 102, 0.08);
+  --wa-emerald-border: rgba(37, 211, 102, 0.22);
+  --wa-bg-glass: #1c1c1c;
+  --wa-bg-card: #1e1e1e;
+  --wa-bg-card-hover: #242424;
+  --wa-bg-subtle: #242424;
+  --wa-border: #303030;
+  --wa-border-hover: #3d3d3d;
+  --wa-text-primary: #f1f1f1;
+  --wa-text-secondary: #9e9e9e;
+  --wa-text-muted: #6e6e6e;
+  --wa-radius-card: 24px;
+  --wa-radius-inner: 16px;
+  --wa-radius-pill: 9999px;
+}
+
+.whatsapp-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  color: var(--wa-text-primary);
+  padding-bottom: 40px;
+  animation: wa-fade-in 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes wa-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ==========================================================================
+   Header Status Banner & Quick Switcher
+   ========================================================================== */
+
+.wa-top-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  background: var(--wa-bg-card);
+  border: 1px solid var(--wa-border);
+  border-radius: var(--wa-radius-inner);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+
+.wa-ribbon-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.wa-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: var(--wa-radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  transition: all 0.2s ease;
+  box-shadow: none;
+}
+
+.wa-status-pill.connected {
+  background: rgba(37, 211, 102, 0.12);
+  color: #4ade80;
+  border: 1px solid rgba(37, 211, 102, 0.3);
+}
+
+.wa-status-pill.pairing {
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.wa-status-pill.connecting {
+  background: rgba(96, 165, 250, 0.12);
+  color: #60a5fa;
+  border: 1px solid rgba(96, 165, 250, 0.3);
+}
+
+.wa-status-pill.disconnected {
+  background: rgba(248, 113, 113, 0.12);
+  color: #f87171;
+  border: 1px solid rgba(248, 113, 113, 0.3);
+}
+
+.wa-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  position: relative;
+}
+
+.wa-ribbon-meta {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: var(--wa-text-secondary);
+  font-size: 11px;
+}
+
+.wa-ribbon-meta span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wa-ribbon-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: var(--wa-radius-pill);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  border: 1px solid var(--wa-border);
+  background: var(--wa-bg-subtle);
+  color: var(--wa-text-primary);
+  transition: all 0.18s ease;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.wa-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--wa-border-hover);
+  transform: translateY(-1px);
+}
+
+.wa-btn.primary {
+  background: #10b981;
+  border: 1px solid #34d399;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.wa-btn.primary:hover {
+  background: #059669;
+  border-color: #6ee7b7;
+  box-shadow: none;
+}
+
+.wa-btn.secondary {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+}
+
+.wa-btn.danger {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.25);
+  color: #fca5a5;
+  box-shadow: none;
+}
+
+.wa-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+/* ==========================================================================
+   Performance & AI Metrics Cards
+   ========================================================================== */
+
+.wa-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.wa-metric-card {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px;
+  background: var(--wa-bg-card);
+  border: 1px solid var(--wa-border);
+  border-radius: var(--wa-radius-card);
+  backdrop-filter: blur(12px);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+
+.wa-metric-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+}
+
+.wa-metric-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.wa-metric-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--wa-emerald-light);
+  box-shadow: none;
+}
+
+.wa-metric-icon.emerald {
+  background: rgba(37, 211, 102, 0.1);
+  border-color: rgba(37, 211, 102, 0.22);
+  color: var(--wa-emerald);
+}
+
+.wa-metric-icon.cyan {
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.22);
+  color: #38bdf8;
+}
+
+.wa-metric-icon.purple {
+  background: rgba(168, 85, 247, 0.1);
+  border-color: rgba(168, 85, 247, 0.22);
+  color: #c084fc;
+}
+
+.wa-metric-icon.amber {
+  background: rgba(251, 191, 36, 0.1);
+  border-color: rgba(251, 191, 36, 0.22);
+  color: #fbbf24;
+}
+
+.wa-metric-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 750;
+  padding: 3px 8px;
+  border-radius: var(--wa-radius-pill);
+  background: rgba(37, 211, 102, 0.12);
+  color: #4ade80;
+  border: 1px solid rgba(37, 211, 102, 0.25);
+  box-shadow: none;
+}
+
+.wa-metric-value {
+  font-family: 'Manrope', 'DM Sans', sans-serif;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: #ffffff;
+  line-height: 1.1;
+  margin-bottom: 4px;
+}
+
+.wa-metric-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--wa-text-secondary);
+}
+
+.wa-metric-hint {
+  font-size: 10px;
+  color: var(--wa-text-muted);
+  margin-top: 6px;
+}
+
+/* ==========================================================================
+   Two-Column Core Area: QR Code Pairing & Connection Monitor
+   ========================================================================== */
+
+.wa-core-grid {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 20px;
+}
+
+.wa-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--wa-bg-card);
+  border: 1px solid var(--wa-border);
+  border-radius: var(--wa-radius-card);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  overflow: hidden;
+  position: relative;
+}
+
+.wa-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wa-panel-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wa-panel-icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: rgba(37, 211, 102, 0.1);
+  border: 1px solid var(--wa-emerald-border);
+  color: var(--wa-emerald-light);
+  box-shadow: none;
+}
+
+.wa-panel-heading h2 {
+  font-family: 'Manrope', 'DM Sans', sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0 0 3px;
+  color: #ffffff;
+}
+
+.wa-panel-heading p {
+  margin: 0;
+  font-size: 11px;
+  color: var(--wa-text-secondary);
+}
+
+.wa-panel-tabs {
+  display: flex;
+  gap: 4px;
+  background: rgba(0, 0, 0, 0.25);
+  padding: 3px;
+  border-radius: var(--wa-radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.wa-panel-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--wa-radius-pill);
+  border: 0;
+  background: transparent;
+  color: var(--wa-text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  box-shadow: none;
+}
+
+.wa-panel-tab:hover {
+  color: #ffffff;
+}
+
+.wa-panel-tab.active {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.wa-panel-body {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  flex: 1;
+}
+
+/* ==========================================================================
+   QR Code Display & Clean Laser Scan Bar
+   ========================================================================== */
+
+.wa-qr-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+}
+
+.wa-qr-box {
+  position: relative;
+  width: 210px;
+  height: 210px;
+  padding: 14px;
+  background: #0f1118;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.wa-qr-laser {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #25d366;
+  box-shadow: none;
+  pointer-events: none;
+  animation: wa-laser-sweep 3s ease-in-out infinite alternate;
+  z-index: 5;
+}
+
+@keyframes wa-laser-sweep {
+  0% { top: 12px; opacity: 0.4; }
+  20% { opacity: 0.9; }
+  80% { opacity: 0.9; }
+  100% { top: 196px; opacity: 0.4; }
+}
+
+.wa-qr-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-color: var(--wa-emerald);
+  pointer-events: none;
+}
+
+.wa-qr-corner.top-left {
+  top: 8px;
+  left: 8px;
+  border-top: 2.5px solid;
+  border-left: 2.5px solid;
+  border-top-left-radius: 6px;
+}
+
+.wa-qr-corner.top-right {
+  top: 8px;
+  right: 8px;
+  border-top: 2.5px solid;
+  border-right: 2.5px solid;
+  border-top-right-radius: 6px;
+}
+
+.wa-qr-corner.bottom-left {
+  bottom: 8px;
+  left: 8px;
+  border-bottom: 2.5px solid;
+  border-left: 2.5px solid;
+  border-bottom-left-radius: 6px;
+}
+
+.wa-qr-corner.bottom-right {
+  bottom: 8px;
+  right: 8px;
+  border-bottom: 2.5px solid;
+  border-right: 2.5px solid;
+  border-bottom-right-radius: 6px;
+}
+
+.wa-qr-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 10px;
+}
+
+.wa-qr-instructions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+}
+
+.wa-qr-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.wa-step-num {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  background: rgba(37, 211, 102, 0.12);
+  border: 1px solid var(--wa-emerald-border);
+  color: var(--wa-emerald-light);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 750;
+  box-shadow: none;
+}
+
+.wa-step-text strong {
+  display: block;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 650;
+  margin-bottom: 2px;
+}
+
+.wa-step-text p {
+  margin: 0;
+  color: var(--wa-text-secondary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.wa-qr-countdown-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--wa-radius-inner);
+  font-size: 11px;
+  color: var(--wa-text-secondary);
+  box-shadow: none;
+}
+
+.wa-countdown-clock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--wa-emerald-light);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Pair with Phone Code Tab
+   ========================================================================== */
+
+.wa-phone-pairing-box {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: var(--wa-radius-inner);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.wa-pairing-code-display {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  background: #0f1118;
+  border-radius: 14px;
+  border: 1px dashed var(--wa-emerald-border);
+}
+
+.wa-pairing-code {
+  font-family: 'DM Mono', 'Courier New', monospace;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--wa-emerald-light);
+}
+
+/* ==========================================================================
+   Connection & Device Telemetry
+   ========================================================================== */
+
+.wa-device-hero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--wa-radius-inner);
+}
+
+.wa-device-avatar {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #10b981 0%, #064e3b 100%);
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 18px;
+  border: 2px solid rgba(37, 211, 102, 0.3);
+  box-shadow: none;
+}
+
+.wa-device-avatar-online {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #25d366;
+  border: 2px solid #161822;
+}
+
+.wa-device-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.wa-device-info strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa-device-info span {
+  display: block;
+  font-size: 11px;
+  color: var(--wa-text-secondary);
+  margin-top: 2px;
+}
+
+.wa-device-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  padding: 3px 8px;
+  border-radius: var(--wa-radius-pill);
+  background: rgba(37, 211, 102, 0.1);
+  color: #4ade80;
+  margin-top: 6px;
+  border: 1px solid rgba(37, 211, 102, 0.2);
+  box-shadow: none;
+}
+
+.wa-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.wa-telemetry-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 14px;
+  transition: all 0.16s ease;
+  box-shadow: none;
+}
+
+.wa-telemetry-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+.wa-telemetry-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--wa-text-muted);
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.wa-telemetry-value {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.wa-telemetry-sub {
+  font-size: 10px;
+  color: var(--wa-text-secondary);
+}
+
+/* AI Mode Integration Card inside Connection Panel */
+.wa-ai-status-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  background: rgba(37, 211, 102, 0.06);
+  border: 1px solid var(--wa-emerald-border);
+  border-radius: var(--wa-radius-inner);
+  box-shadow: none;
+}
+
+.wa-ai-status-copy strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: #ffffff;
+}
+
+.wa-ai-status-copy p {
+  margin: 3px 0 0;
+  font-size: 10px;
+  color: var(--wa-text-secondary);
+  line-height: 1.4;
+}
+
+/* ==========================================================================
+   Bottom Section: Latest Messages Real-Time Stream
+   ========================================================================== */
+
+.wa-messages-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--wa-bg-card);
+  border: 1px solid var(--wa-border);
+  border-radius: var(--wa-radius-card);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  overflow: hidden;
+}
+
+.wa-messages-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.wa-messages-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.wa-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--wa-radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--wa-text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+.wa-filter-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.wa-filter-btn.active {
+  background: rgba(37, 211, 102, 0.12);
+  border-color: rgba(37, 211, 102, 0.3);
+  color: var(--wa-emerald-light);
+  box-shadow: none;
+}
+
+.wa-filter-count {
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: var(--wa-radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.wa-filter-btn.active .wa-filter-count {
+  background: rgba(37, 211, 102, 0.25);
+  color: #ffffff;
+}
+
+.wa-messages-list {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 16px;
+  gap: 8px;
+  max-height: 480px;
+  overflow-y: auto;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+  scrollbar-width: thin;
+}
+
+.wa-message-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 18px;
+  transition: all 0.18s ease;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.wa-message-row:hover {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.12);
+  transform: translateX(2px);
+}
+
+.wa-message-row.unread {
+  background: rgba(37, 211, 102, 0.035);
+  border-color: rgba(37, 211, 102, 0.18);
+}
+
+.wa-msg-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+}
+
+.wa-contact-avatar {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 13px;
+  font-weight: 750;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.wa-unread-dot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--wa-emerald);
+  border: 2px solid #141721;
+}
+
+.wa-msg-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.wa-msg-topline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wa-contact-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa-contact-tag {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--wa-radius-pill);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  box-shadow: none;
+}
+
+.wa-contact-tag.lead {
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.25);
+}
+
+.wa-contact-tag.vip {
+  background: rgba(168, 85, 247, 0.12);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.25);
+}
+
+.wa-contact-tag.customer {
+  background: rgba(56, 189, 248, 0.12);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.wa-contact-tag.team {
+  background: rgba(156, 163, 175, 0.12);
+  color: #9ca3af;
+  border: 1px solid rgba(156, 163, 175, 0.25);
+}
+
+.wa-msg-snippet {
+  font-size: 12px;
+  color: var(--wa-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wa-msg-snippet.has-badge {
+  color: #ffffff;
+}
+
+.wa-msg-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex: none;
+}
+
+.wa-msg-time {
+  font-size: 10px;
+  color: var(--wa-text-muted);
+  white-space: nowrap;
+}
+
+.wa-msg-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wa-ai-replied-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--wa-radius-pill);
+  background: rgba(37, 211, 102, 0.1);
+  color: #4ade80;
+  border: 1px solid rgba(37, 211, 102, 0.2);
+  box-shadow: none;
+}
+
+.wa-checkmarks {
+  display: flex;
+  color: #38bdf8;
+}
+
+.wa-checkmarks.unread {
+  color: var(--wa-text-muted);
+}
+
+/* Interactive Dispatcher / Composer */
+.wa-dispatcher-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px 20px;
+  background: rgba(0, 0, 0, 0.2);
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.wa-quick-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+}
+
+.wa-chip {
+  padding: 5px 12px;
+  border-radius: var(--wa-radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--wa-text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.16s ease;
+  box-shadow: none;
+}
+
+.wa-chip:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.wa-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+}
+
+.wa-input-row input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: var(--wa-radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #12141c;
+  color: #ffffff;
+  font-size: 12px;
+  outline: 0;
+  transition: all 0.18s ease;
+  box-shadow: none;
+}
+
+.wa-input-row input:focus {
+  border-color: var(--wa-emerald);
+  outline: 0;
+  box-shadow: none;
+  background: #151822;
+}
+
+.wa-input-row input::placeholder {
+  color: var(--wa-text-muted);
+}
+
+.wa-send-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #10b981;
+  border: 1px solid #34d399;
+  color: #ffffff;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  box-shadow: none;
+  flex: none;
+}
+
+.wa-send-btn:hover {
+  transform: translateY(-1px);
+  background: #059669;
+  border-color: #6ee7b7;
+  box-shadow: none;
+}
+
+/* ==========================================================================
+   Responsive Adaptations
+   ========================================================================== */
+
+@media (max-width: 980px) {
+  .wa-metrics-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .wa-core-grid {
+    grid-template-columns: 1fr;
+  }
+  .wa-qr-container {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .wa-metrics-grid {
+    grid-template-columns: 1fr;
+  }
+  .wa-top-ribbon {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .wa-ribbon-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .wa-telemetry-grid {
+    grid-template-columns: 1fr;
+  }
+}

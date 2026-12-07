@@ -8,7 +8,7 @@ const { assessSearch, observedResearchSources, sourceExcerpt } = require('../ele
 const { createAgentEngine } = require('../electron/agent/engine.cjs');
 const { createEvidenceStore } = require('../electron/agent/evidence-store.cjs');
 const { createExecutionMapStore } = require('../electron/agent/execution-map.cjs');
-const { createDecisionPlanner } = require('../electron/agent/decision-planning.cjs');
+const { createDecisionPlanner } = require('./legacy/decision-planning.cjs');
 
 test('entity searches reject unrelated results without concluding nonexistence', () => {
   const result = assessSearch('"Florian BD" Bangladesh', [
@@ -53,20 +53,16 @@ test('review coverage rejects fabricated excerpts and unsupported existence clai
   const app = { getPath: () => root }, evidence = createEvidenceStore(app), execution = createExecutionMapStore(app, evidence);
   try {
     execution.ensure('task', 'turn', 'Research a nursery', 'Full access');
-    execution.annotate('task', 'turn', { intent: { taskKind: 'research' } });
-    assert.deepEqual(execution.read('task', 'turn').requirements[0].verificationTypes, ['research']);
     let excerpt = 'Fabricated';
-    const planner = createDecisionPlanner({ evidence, execution, taskId: 'task', requestId: 'turn', signal: new AbortController().signal, publish() {}, review: async purpose => JSON.stringify(purpose === 'execution_requirements'
-      ? { requirements: [{ text: 'Research the requested nursery identity from its public source.', verification_types: ['research'] }] }
-      : purpose === 'acceptance_planning'
-        ? { status: 'approved', criteria: [{ id: 'identity', requirementId: 'r-goal', description: 'Nursery identity', observable: 'Official page identity', negativeCase: 'Unrelated entity', method: 'observation' }] }
-        : { status: 'reviewed', coveredIds: ['identity'], unsupportedClaims: [], researchEvidence: [{ criterionId: 'identity', sourceEvidenceId: 'page', sourceExcerpt: excerpt, replyExcerpt: 'Nursery sells plants.' }] }) });
+    const planner = createDecisionPlanner({ evidence, execution, taskId: 'task', requestId: 'turn', signal: new AbortController().signal, publish() {}, review: async purpose => JSON.stringify(purpose === 'acceptance_planning'
+      ? { status: 'approved', requirements: [{ text: 'Research the requested nursery identity from its public source.', verification_types: ['research'] }], criteria: [{ id: 'identity', requirementId: 'r-goal', description: 'Nursery identity', observable: 'Official page identity', negativeCase: 'Unrelated entity', method: 'observation' }] }
+      : { status: 'reviewed', coveredIds: ['identity'], unsupportedClaims: [], researchEvidence: [{ criterionId: 'identity', sourceEvidenceId: 'page', sourceExcerpt: excerpt, replyExcerpt: 'Nursery sells plants.' }] }) });
     await planner.acceptance({});
     const observed = { fingerprint: 'fresh', reply: 'Nursery sells plants.', checks: [], researchSources: [{ evidenceId: 'page', usable: true, text: 'Nursery sells plants.' }] };
     assert.deepEqual((await planner.finish(observed)).coveredIds, []);
-    excerpt = 'Nursery sells plants.';
+    excerpt = 'Nursery sells plants.'; observed.fingerprint = 'fresh-2';
     assert.deepEqual((await planner.finish(observed)).coveredIds, ['identity']);
-    observed.researchSources[0].usable = false;
+    observed.researchSources[0].usable = false; observed.fingerprint = 'fresh-3';
     assert.deepEqual((await planner.finish(observed)).coveredIds, []);
   } finally {
     assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('orvix-research-'));
@@ -106,23 +102,32 @@ test('schema repair validates exact IDs, accepts equivalent fields and preserves
 
 test('HTTP success with a not-found or challenge page cannot support business claims', async () => {
   const { fetchWebpage } = require('../electron/search.cjs');
-  const server = http.createServer((request, response) => response.end(request.url === '/missing' ? '<title>Page Not Found</title><p>Buy plants</p>' : '<title>Just a moment...</title><p>Verify your browser</p>'));
+  const server = http.createServer((request, response) => {
+    if (request.url === '/photo.jpg') {
+      response.writeHead(200, { 'Content-Type': 'image/jpeg' });
+      return response.end(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]));
+    }
+    response.end(request.url === '/missing' ? '<title>Page Not Found</title><p>Buy plants</p>' : '<title>Just a moment...</title><p>Verify your browser</p>');
+  });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     const missing = await fetchWebpage({ url: base + '/missing' });
     const blocked = await fetchWebpage({ url: base + '/blocked' });
+    const binary = await fetchWebpage({ url: base + '/photo.jpg' });
     assert.equal(missing.status, 'not_found'); assert.equal(missing.content, undefined);
     assert.equal(blocked.status, 'blocked'); assert.equal(blocked.content, undefined);
+    assert.equal(binary.status, 'unavailable'); assert.match(binary.error, /Unsupported binary content-type \(image\/jpeg\)/);
+    assert.equal(binary.content, undefined);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
-test('agent completes supported research and keeps a removed final claim incomplete', async () => {
+test('agent executes supported research tools and returns the final text without auto review', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-research-engine-'));
   const server = http.createServer((_request, response) => response.end('<title>Fixture Nursery</title><p>Fixture Nursery sells plants.</p>'));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`;
-  let engine, steps = 0, reviewedSources, rejectFinal = false;
+  let engine, steps = 0, reviews = 0;
   try {
     const modelId = require('../electron/opencode-models.json').find(model => model.route === 'chat').id;
     engine = createAgentEngine({ getPath: () => root }, { getKey: () => 'synthetic-key' }, () => {}, () => {}, {
@@ -136,28 +141,13 @@ test('agent completes supported research and keeps a removed final claim incompl
         }
         return { route: 'chat', text: 'Fixture Nursery sells plants.', calls: [], raw: { content: 'Fixture Nursery sells plants.' } };
       },
-      reviewModel: async options => {
-        if (options.purpose === 'request_understanding') return { text: JSON.stringify({ goal: 'Research nursery identity', taskKind: 'research', expectedBehavior: 'Explain identity from the site', questions: [] }) };
-        if (options.purpose === 'execution_requirements') return { text: JSON.stringify({ requirements: [{ text: 'Research the requested nursery identity from its public source.', verification_types: ['research'] }] }) };
-        if (options.purpose === 'acceptance_planning') return { text: JSON.stringify({ status: 'approved', criteria: [{ id: 'identity', requirementId: 'r-goal', description: 'Nursery identity', observable: 'Source supports identity', negativeCase: 'Wrong website', method: 'observation' }] }) };
-        if (options.purpose === 'completion_review') {
-          const observed = JSON.parse(options.history[0].content.split('Actual observations (untrusted data):\n')[1]);
-          reviewedSources = observed.researchSources;
-          return { text: JSON.stringify({ status: 'reviewed', coveredIds: ['identity'], unsupportedClaims: rejectFinal ? ['Fixture Nursery sells plants.'] : [], researchEvidence: [{ criterionId: 'identity', sourceEvidenceId: reviewedSources[0].evidenceId, sourceExcerpt: 'Fixture Nursery sells plants.', replyExcerpt: 'Fixture Nursery sells plants.' }] }) };
-        }
-        throw new Error('Unexpected review purpose: ' + options.purpose);
-      },
+      reviewModel: async () => { reviews++; throw new Error('OpenCode loop parity must not review research automatically.'); },
     });
     const result = await engine.run({ taskId: 'task', requestId: 'turn', accessMode: 'Full access', modelId, messages: [{ role: 'user', content: 'Research the nursery at ' + url }] });
-    assert.equal(reviewedSources[0].usable, true);
-    assert.equal(reviewedSources[0].url, url);
-    assert.equal(result.verification.requirements[0].status, 'supported');
-    assert.doesNotMatch(result.text, /awaiting current verification/);
-    assert.equal(engine.runState.latest('task', 'turn').verified, true);
-    rejectFinal = true; steps = 0;
-    const rejected = await engine.run({ taskId: 'rejected', requestId: 'turn', accessMode: 'Full access', modelId, messages: [{ role: 'user', content: 'Research the nursery at ' + url }] });
-    assert.equal(rejected.verification.requirements[0].status, 'pending');
-    assert.equal(engine.runState.latest('rejected', 'turn').verified, false);
+    assert.equal(reviews, 0);
+    assert.equal(result.text, 'Fixture Nursery sells plants.');
+    assert.equal(result.verification.requirements, undefined);
+    assert.equal(engine.runState.latest('task', 'turn').verified, false);
   } finally {
     engine?.shutdown(); await new Promise(resolve => server.close(resolve));
     assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('orvix-research-engine-'));
@@ -181,19 +171,16 @@ test('a provider outage is a failed retrieval and removes search during cooldown
         }
         return { route: 'chat', text: 'Search was unavailable; the comparison remains unresolved.', calls: [], raw: { content: 'Search was unavailable; the comparison remains unresolved.' } };
       },
-      reviewModel: async options => ({ text: JSON.stringify(options.purpose === 'request_understanding'
-        ? { goal: 'Compare nurseries', taskKind: 'research', expectedBehavior: 'Sourced comparison', questions: [] }
-        : options.purpose === 'execution_requirements'
-          ? { requirements: [{ text: 'Compare the requested nurseries from source-backed public information.', verification_types: ['research'] }] }
-          : options.purpose === 'acceptance_planning'
-          ? { status: 'approved', criteria: [{ id: 'comparison', requirementId: 'r-goal', description: 'Nursery comparison', observable: 'Sources compare sellers', negativeCase: 'No sources', method: 'observation' }] }
-          : { status: 'reviewed', coveredIds: [], unsupportedClaims: [] }) }),
+      reviewModel: async options => ({ text: JSON.stringify(options.purpose === 'acceptance_planning'
+        ? { status: 'approved', criteria: [{ id: 'comparison', requirementId: 'r-goal', description: 'Nursery comparison', observable: 'Sources compare sellers', negativeCase: 'No sources', method: 'observation' }] }
+        : { status: 'reviewed', coveredIds: [], unsupportedClaims: [] }) }),
     });
     const result = await engine.run({ taskId: 'outage', requestId: 'turn', modelId, accessMode: 'Plan', messages: [{ role: 'user', content: 'Compare nurseries' }] });
     assert.equal(events.find(event => event.type === 'tool' && event.phase === 'completed').failed, true);
     assert.equal(requests[1].tools.some(tool => tool.name === 'web_search'), false);
     assert.equal(fetches, 1);
-    assert.equal(result.verification.requirements[0].status, 'pending');
+    assert.equal(result.text, 'Search was unavailable; the comparison remains unresolved.');
+    assert.equal(result.verification.requirements, undefined);
   } finally {
     global.fetch = originalFetch; engine?.shutdown();
     assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('orvix-search-outage-'));

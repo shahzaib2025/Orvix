@@ -92,7 +92,7 @@ test('selected source uses acknowledged visible navigation; page reading cannot 
   const {v,operations,events}=fixture(t);v.presentedSourceUrls=['https://example.com/first','https://example.net/second'];v.beginTask('acccha khulo 2nd ta');
   assert.equal(v.firstOperation.name,'browser_act');assert.equal(v.firstOperation.args.args.url,'https://example.net/second');
   assert.equal((await v.runTool({name:'read_web_page',args:{url:'https://example.net/second'}})).result.status,'navigation_required');
-  const result=await v.runTool(v.firstOperation);assert.equal(result.result.stepCheck.verified,true);assert.deepEqual(events,['ack_onset','execute']);assert.equal(operations[0].name,'browser_act');assert.equal(operations[0].input.expect.value,'https://example.net/second');assert.equal(operations[0].input.args.tabPolicy,'reuse');
+  const result=await v.runTool(v.firstOperation);assert.equal(result.result.stepCheck.verified,true);assert.deepEqual(events,['execute']);assert.equal(operations[0].name,'browser_act');assert.equal(operations[0].input.expect.value,'https://example.net/second');assert.equal(operations[0].input.args.tabPolicy,'reuse');
 });
 test('wrong destination and missing selection are rejected before any dispatch',async t=>{
   const {v,operations}=fixture(t);v.presentedSourceUrls=['https://example.com/first','https://example.net/second'];v.beginTask('open the second one');

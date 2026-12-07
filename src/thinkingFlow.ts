@@ -83,7 +83,34 @@ export function describeThinkingToolStart(name: string, args: Record<string, unk
   }
   if (name === "manage_window") {
     const app = shortSubject(args.appName || args.app || args.title, en ? "window" : "উইন্ডো");
+    const act = String(args.action || "focus").toLowerCase();
+    if (act === "minimize") return en ? `Minimizing "${app}"...` : `"${app}" উইন্ডোটি ছোট করছি...`;
+    if (act === "maximize") return en ? `Maximizing "${app}"...` : `"${app}" উইন্ডোটি বড় করছি...`;
+    if (act === "restore") return en ? `Restoring "${app}"...` : `"${app}" উইন্ডোটি আগের অবস্থায় আনছি...`;
+    if (act === "close") return en ? `Closing "${app}"...` : `"${app}" উইন্ডোটি বন্ধ করছি...`;
     return en ? `Bringing "${app}" to front...` : `"${app}" উইন্ডোটি সামনে নিয়ে আসছি...`;
+  }
+  if (name === "open_local_file") {
+    const p = shortSubject(args.path, en ? "the file" : "ফাইলটি");
+    return en ? `Opening "${p}"...` : `"${p}" ফাইলটি খুলছি...`;
+  }
+  if (name === "open_in_explorer") {
+    const p = shortSubject(args.path, en ? "the folder" : "ফোল্ডারটি");
+    return en ? `Opening "${p}" in File Explorer...` : `ফাইল এক্সপ্লোরারে "${p}" খুলছি...`;
+  }
+  if (name === "position_window") {
+    return en ? "Positioning the selected window..." : "নির্বাচিত উইন্ডোটি সাজিয়ে রাখছি...";
+  }
+  if (name === "desktop_observe" || name === "browser_observe") {
+    return name === "desktop_observe"
+      ? (en ? "Checking open desktop windows..." : "কম্পিউটারের খোলা উইন্ডোগুলো দেখছি...")
+      : (en ? "Inspecting the browser page..." : "ব্রাউজার পেজের অবস্থা দেখছি...");
+  }
+  if (name === "desktop_act" || name === "browser_act") {
+    const target = shortSubject(args.appName || args.target || args.action, en ? "action" : "কাজটি");
+    return name === "desktop_act"
+      ? (en ? `Working with "${target}"...` : `"${target}" নিয়ে কাজ করছি...`)
+      : (en ? `Performing browser action (${target})...` : `ব্রাউজারে কাজটি করছি (${target})...`);
   }
   if (name === "draft_tiny_agent") {
     return en ? "Drafting tiny agent rule..." : "টাইনি এজেন্টের রুল ড্রাফট করছি...";
@@ -160,7 +187,12 @@ export function describeThinkingToolResult(name: string, result: unknown, lang: 
       : (en ? "Clipboard text received..." : "ক্লিপবোর্ডের তথ্য পেয়েছি...");
   }
   if (name === "manage_window") {
-    const app = typeof res.app === "string" ? res.app : (typeof res.appName === "string" ? res.appName : "উইন্ডো");
+    const app = typeof res.app === "string" ? res.app : (typeof res.appName === "string" ? res.appName : (en ? "window" : "উইন্ডো"));
+    const act = String(res.action || "focus").toLowerCase();
+    if (act === "minimize") return en ? `Minimized "${app}".` : `"${app}" উইন্ডোটি ছোট করা হয়েছে।`;
+    if (act === "maximize") return en ? `Maximized "${app}".` : `"${app}" উইন্ডোটি বড় করা হয়েছে।`;
+    if (act === "restore") return en ? `Restored "${app}".` : `"${app}" উইন্ডোটি আগের অবস্থায় আনা হয়েছে।`;
+    if (act === "close") return en ? `Closed "${app}".` : `"${app}" উইন্ডোটি বন্ধ করা হয়েছে।`;
     return en ? `Window "${app}" is now in focus!` : `"${app}" উইন্ডোটি সামনে আনা হয়েছে এবং ফোকাস দেওয়া হয়েছে!`;
   }
   if (name === "draft_tiny_agent") {

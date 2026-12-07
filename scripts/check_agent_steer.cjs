@@ -32,7 +32,7 @@ test('steer validation rejects empty instructions or inactive tasks', () => {
   }
 });
 
-test('mid-flight steer halts remaining batch actions and injects prioritized directive into next step', async () => {
+test('mid-flight steer allows current batch actions to complete and injects prioritized directive into next step', async () => {
   const f = fixture();
   let engine, step = 0;
   const events = [];
@@ -60,11 +60,7 @@ test('mid-flight steer halts remaining batch actions and injects prioritized dir
         nativeSnapshot: async () => ({ status: 'unavailable', reason: 'Fixture' }),
         reviewModel: async ({ purpose, history }) => {
           let value;
-          if (purpose === 'request_understanding') {
-            value = { goal: 'Create file', feature: 'file', trigger: '', expectedBehavior: 'Create requested file', exclusions: [], assumptions: [], examples: [], questions: [] };
-          } else if (purpose === 'execution_requirements') {
-            value = { requirements: [{ text: 'Create the requested file in the selected project.', verification_types: ['focused'] }] };
-          } else if (purpose === 'acceptance_planning') {
+          if (purpose === 'acceptance_planning') {
             const reqMatch = /Requirements:\n([^\n]+)\nObserved project sources/.exec(history[0].content);
             const requirements = reqMatch ? JSON.parse(reqMatch[1]) : [];
             value = { status: 'approved', criteria: requirements.map(req => ({ id: 'c-' + req.id, requirementId: req.id, description: 'File created', observable: 'exists', negativeCase: 'The requested file is absent.', method: 'observation' })), missingRequirements: [] };
@@ -90,8 +86,8 @@ test('mid-flight steer halts remaining batch actions and injects prioritized dir
 
             const toolResults = history.filter(item => item.role === 'tool');
             const secondResult = toolResults.find(item => item.tool_call_id === 'second-write');
-            assert.ok(secondResult, 'Halted tool call must have a result for model protocol');
-            assert.match(secondResult.content, /Execution halted before this tool.*steer directive/);
+            assert.ok(secondResult, 'Second tool call must complete normally without being halted');
+            assert.doesNotMatch(secondResult.content, /Execution halted before this tool/);
 
             return answer([call('write_file', { file: steerFile, content: 'STEERED_SUCCESS' }, 'steer-write')]);
           }
@@ -119,6 +115,170 @@ test('mid-flight steer halts remaining batch actions and injects prioritized dir
 
     const memory = engine.taskMemory.read('task-steer');
     assert.ok(memory.recentActions.some(action => action.includes('Steered:')));
+  } finally {
+    engine?.shutdown();
+    f.cleanup();
+  }
+});
+
+test('steer with ordinary words preserves running background command and updates runState cleanly', async () => {
+  const f = fixture();
+  let engine, step = 0, steered = false;
+  const events = [];
+
+  try {
+    engine = createAgentEngine(
+      f.app,
+      { getKey: () => 'fixture-key' },
+      event => {
+        events.push(event);
+        if (!steered && event.type === 'activity' && /Background command started/i.test(event.message ?? '')) {
+          steered = true;
+          engine.steer('task-steer-bg', 'Add a cancel button at the end of the page');
+        }
+      },
+      () => {},
+      {
+        nativeSnapshot: async () => ({ status: 'unavailable', reason: 'Fixture' }),
+        requestModel: async ({ history }) => {
+          const i = step++;
+          if (i === 0) {
+            return { text: '', calls: [{ id: 'open', name: 'open_workspace', args: { directory: f.project } }], route: 'chat' };
+          }
+          if (i === 1) {
+            return {
+              text: '',
+              calls: [{
+                id: 'bg-cmd',
+                name: 'shell',
+                args: { command: 'node -e "setTimeout(() => console.log(\'BG_OK\'), 250)"', directory: f.project, background: true }
+              }],
+              route: 'chat'
+            };
+          }
+          if (i === 2) {
+            // Delay slightly if needed or wait until background completes
+            return { text: 'Waiting for completion.', calls: [], route: 'chat' };
+          }
+          const bgCompleted = history.some(m => m.role === 'user' && typeof m.content === 'string' && m.content.includes('BG_OK'));
+          assert.ok(bgCompleted, 'Background command must survive steer and deliver BG_OK');
+          return { text: 'Finished with background command intact.', calls: [], route: 'chat' };
+        }
+      }
+    );
+
+    const result = await engine.run({
+      taskId: 'task-steer-bg',
+      requestId: 'turn-bg',
+      modelId: 'opencode/big-pickle',
+      accessMode: 'Full access',
+      accessModeVersion: 2,
+      messages: [{ role: 'user', content: 'Run background script' }]
+    });
+
+    assert.equal(result.text, 'Finished with background command intact.');
+    const bgEvent = events.find(e => e.type === 'background_command' && e.phase === 'completed');
+    assert.ok(bgEvent, 'Must emit completed background_command event');
+    assert.equal(bgEvent.status, 'completed');
+    assert.equal(bgEvent.failed, false);
+
+    const steerRunState = events.find(e => e.type === 'run_state' && e.run?.phase === 'planning');
+    assert.ok(steerRunState, 'Steer must update runState phase to planning');
+  } finally {
+    engine?.shutdown();
+    f.cleanup();
+  }
+});
+
+test('steer during streamed tool input does not interrupt in-flight model call and applies on next step', async () => {
+  const f = fixture();
+  let engine, step = 0;
+  const events = [];
+
+  try {
+    engine = createAgentEngine(
+      f.app,
+      { getKey: () => 'fixture-key' },
+      event => events.push(event),
+      () => {},
+      {
+        nativeSnapshot: async () => ({ status: 'unavailable', reason: 'Fixture' }),
+        requestModel: async ({ signal, onDelta, onToolInput, history }) => {
+          const i = step++;
+          if (i === 0) {
+            onDelta?.('Working on initial plan...');
+            onToolInput?.({ id: 'partial-call-1', name: 'write_file', arguments: '{"file":"a.txt"' });
+            engine.steer('task-steer-stream', 'Pivot to b.txt instead');
+            assert.equal(signal.aborted, false, 'Normal steer must not abort in-flight model request');
+            return { text: 'Finished initial step.', calls: [], route: 'chat' };
+          }
+          assert.ok(history.some(m => m.role === 'user' && String(m.content).includes('Pivot to b.txt instead')));
+          return { text: 'Pivoted cleanly.', calls: [], route: 'chat' };
+        }
+      }
+    );
+
+    const result = await engine.run({
+      taskId: 'task-steer-stream',
+      requestId: 'turn-stream',
+      modelId: 'opencode/big-pickle',
+      accessMode: 'Full access',
+      accessModeVersion: 2,
+      messages: [{ role: 'user', content: 'Write a.txt' }]
+    });
+
+    assert.equal(result.text, 'Pivoted cleanly.');
+    const interrupted = events.find(e => e.type === 'tool' && e.callId === 'partial-call-1' && e.phase === 'completed' && /Interrupted by user steering/.test(e.output ?? ''));
+    assert.equal(interrupted, undefined, 'Normal steer must not emit Interrupted by user steering before execution');
+  } finally {
+    engine?.shutdown();
+    f.cleanup();
+  }
+});
+
+test('non-report steer unblocks pending approval without deadlocking', async () => {
+  const f = fixture();
+  let engine, step = 0;
+  const events = [];
+
+  try {
+    engine = createAgentEngine(
+      f.app,
+      { getKey: () => 'fixture-key' },
+      event => {
+        events.push(event);
+        if (event.type === 'approval' && event.phase !== 'remove') {
+          engine.steer('task-steer-approval', 'Do not write that file; just say done');
+        }
+      },
+      () => {},
+      {
+        nativeSnapshot: async () => ({ status: 'unavailable', reason: 'Fixture' }),
+        requestModel: async ({ history }) => {
+          const i = step++;
+          if (i === 0) {
+            return { text: '', calls: [{ id: 'open', name: 'open_workspace', args: { directory: f.project } }], route: 'chat' };
+          }
+          if (i === 1) {
+            return { text: '', calls: [{ id: 's1', name: 'shell', args: { command: 'node -e "console.log(1)"', directory: f.project } }], route: 'chat' };
+          }
+          assert.ok(history.some(m => m.role === 'user' && String(m.content).includes('Do not write that file')));
+          return { text: 'Done without running command.', calls: [], route: 'chat' };
+        }
+      }
+    );
+
+    const result = await engine.run({
+      taskId: 'task-steer-approval',
+      requestId: 'turn-approval',
+      modelId: 'opencode/big-pickle',
+      accessMode: 'Controlled',
+      accessModeVersion: 2,
+      messages: [{ role: 'user', content: 'Run check in workspace' }]
+    });
+
+    assert.equal(result.text, 'Done without running command.');
+    assert.ok(events.some(e => e.type === 'approval' && e.phase === 'remove'), 'Pending approval must be removed on steer');
   } finally {
     engine?.shutdown();
     f.cleanup();

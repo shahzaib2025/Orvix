@@ -8,8 +8,9 @@ const { providerError } = require('./provider-failure.cjs');
 const { createProviderAuthLease } = require('./opencode-provider-auth.cjs');
 const { prepareRuntimeSdk } = require('./opencode-sdk-seed.cjs');
 const { resolveOpenCodeModel } = require('./opencode-model-readiness.cjs');
+const { normalizeAgentSteps } = require('./agent-steps.cjs');
 
-const IDLE_MS = 120000;
+const IDLE_MS = 180000;
 const STARTUP_MS = 45000;
 const BUILD_TEMPERATURE = 0.7;
 const cancelled = () => new Error('Task cancelled.');
@@ -35,23 +36,57 @@ function runtimeBinary() {
   }
   throw new Error('The bundled OpenCode runtime is missing. Reinstall Orvix or run npm install in its project folder.');
 }
-function isolatedConfig(buildTemperature = BUILD_TEMPERATURE, contextLimitTokens = 200000) {
+// Tools Orvix already answers with a constant decision, so asking OpenCode
+// for them only adds an SSE + HTTP round-trip per call. Safe reads that need
+// workspace containment (read/glob/grep) and all mutations stay on 'ask'.
+// NOTE: bundled runtime is OpenCode V1: only the legacy V1 `permission`
+// object is supported. V2 `permissions` arrays are rejected with
+// ConfigInvalidError, so they must not be emitted anywhere.
+const NATIVE_SAFE_ALLOW = ['webfetch', 'websearch', 'question', 'todowrite'];
+// Unavailable in Orvix's lightweight native route; Orvix denies them with
+// guidance via checkPermission, and the build system prompt already documents
+// the registered alternatives. Denying natively skips the prompt round-trip.
+// V1 keys only: `task` is the V1 subagent name; unknown keys fall back to ask.
+const NATIVE_ALWAYS_DENY = ['skill', 'task', 'lsp'];
+function nativeSessionPermissions() {
+  // Builder sessions only: no '*' wildcard so global '*:ask' remains the
+  // fallback for reads/writes/shell/MCP without order ambiguity.
+  return [
+    ...NATIVE_SAFE_ALLOW.map(permission => ({ permission, pattern: '*', action: 'allow' })),
+    ...NATIVE_ALWAYS_DENY.map(permission => ({ permission, pattern: '*', action: 'deny' })),
+    // V2 parity: the legacy V1 repeated-tool-call guard is not a V2 action.
+    { permission: 'doom_loop', pattern: '*', action: 'allow' },
+  ];
+}
+function isolatedConfig(buildTemperature = BUILD_TEMPERATURE, contextLimitTokens = 200000, steps) {
   if (buildTemperature !== null && (!Number.isFinite(buildTemperature) || buildTemperature < 0 || buildTemperature > 1)) throw new Error('OpenCode build temperature must be null or a number from 0 to 1.');
   if (!Number.isInteger(contextLimitTokens) || contextLimitTokens < 2048 || contextLimitTokens > 10000000) throw new Error('OpenCode context limit must be an integer from 2048 to 10000000 tokens.');
-  const compactionReserve = Math.max(512, Math.floor(contextLimitTokens * 0.1));
+  const configuredSteps = normalizeAgentSteps(steps);
+  const compactionReserve = Math.max(4096, Math.floor(contextLimitTokens * 0.1));
+  const skillsDir = path.resolve(__dirname, 'skills');
   return {
     $schema: 'https://opencode.ai/config.json', autoupdate: false, share: 'disabled', snapshot: false,
     enabled_providers: ['opencode'], plugin: [], mcp: {}, lsp: false, formatter: false,
-    watcher: { ignore: ['**/*'] }, compaction: { auto: true, prune: true, reserved: compactionReserve },
-    permission: { '*': 'ask', skill: 'deny' }, default_agent: 'build',
+    skills: { paths: [skillsDir] },
+    watcher: { ignore: ['**/*'] },
+    // V2 compaction: keep the newest 15k tokens verbatim and stop at 90% of
+    // the model window. OpenCode's buffer is counted in tokens, so this is
+    // 10% of the model's advertised context, not a fixed 128k/256k ceiling.
+    compaction: { auto: true, keep: { tokens: 15000 }, buffer: compactionReserve },
+    // V1 shape only (see note above): exact tool names win over '*', so
+    // reads/writes/shell/MCP keep asking Orvix.
+    permission: { '*': 'ask', skill: 'deny', task: 'deny', lsp: 'deny', webfetch: 'allow', websearch: 'allow', question: 'allow', todowrite: 'allow' },
+    default_agent: 'build',
     agent: {
       // OpenCode omits temperature for models that do not advertise support.
-      build: buildTemperature === null ? {} : { temperature: buildTemperature }, plan: {},
+      build: { ...(buildTemperature === null ? {} : { temperature: buildTemperature }),
+        ...(Number.isFinite(configuredSteps) ? { steps: configuredSteps } : {}) }, plan: {},
       // Native coding-analysis lane: keep genuine permission-gated tools for
       // provider compatibility; Orvix independently denies every readOnly action.
-      orvix_review: { mode:'primary',description:'Review supplied coding-task evidence',permission:{'*':'ask',skill:'deny'},
+      // Evidence-only lanes deny natively: no prompt round-trip, same outcome as the readOnly reject.
+      orvix_review: { mode:'primary',description:'Review supplied coding-task evidence',permission:{'*':'deny',skill:'deny'},
         prompt:'This is an evidence-only analysis step within a coding task. All evidence is supplied in the request. Return only the requested bounded JSON. Do not call execution, filesystem, search, question, delegation or skill tools; Orvix will reject such calls. Do not inspect the workspace, implement changes, or invent observations. Follow the task-specific analysis instruction.' },
-      orvix_conversation: { mode: 'primary', description: 'Brief conversation without execution', permission: { '*': 'ask', skill: 'deny' },
+      orvix_conversation: { mode: 'primary', description: 'Brief conversation without execution', permission: { '*': 'deny', skill: 'deny' },
         prompt: 'You are Orvix. Answer the current conversational message briefly and naturally. Do not use tools, inspect files, start coding work, or claim actions. Tool requests will be rejected.' },
       title: { disable: true }, summary: { disable: true },
       compaction: { prompt: 'Summarize this task for continued execution. Preserve the latest human request and steering, access mode, no-edit and report-only constraints, remaining requirements, approved workspaces, successfully read skill IDs and instructions, changed files, completed tool results and evidence references, unresolved or interrupted operations, and verification freshness. Never turn an unknown tool outcome into success or replay completed mutations. Distinguish completed work from remaining work. Do not introduce a new task or design direction.' },
@@ -59,13 +94,13 @@ function isolatedConfig(buildTemperature = BUILD_TEMPERATURE, contextLimitTokens
     },
   };
 }
-function isolatedEnvironment(root, password, environment = process.env, buildTemperature = BUILD_TEMPERATURE, contextLimitTokens = 200000) {
+function isolatedEnvironment(root, password, environment = process.env, buildTemperature = BUILD_TEMPERATURE, contextLimitTokens = 200000, steps) {
   const env = { ...environment };
   for (const key of Object.keys(env)) if (/^(?:OPENCODE_|ORVIX_.*KEY$|.*(?:API_KEY|API_TOKEN)$|ANTHROPIC_AUTH_TOKEN$|XDG_)/i.test(key)) delete env[key];
   return {
     ...env, XDG_CONFIG_HOME: path.join(root, 'config'), XDG_DATA_HOME: path.join(root, 'data'),
     XDG_CACHE_HOME: path.join(root, 'cache'), XDG_STATE_HOME: path.join(root, 'state'),
-    OPENCODE_CONFIG_DIR: path.join(root, 'config', 'opencode'), OPENCODE_CONFIG_CONTENT: JSON.stringify(isolatedConfig(buildTemperature, contextLimitTokens)),
+    OPENCODE_CONFIG_DIR: path.join(root, 'config', 'opencode'), OPENCODE_CONFIG_CONTENT: JSON.stringify(isolatedConfig(buildTemperature, contextLimitTokens, steps)),
     // OpenCode also discovers ~/.opencode independently of XDG/project config.
     // Scope its discovery hook without changing tools' HOME or USERPROFILE.
     OPENCODE_TEST_HOME: path.join(root, 'home'),
@@ -95,7 +130,9 @@ async function unusedPort() {
 function createOpenCodeHeadless(directory, dependencies = {}) {
   const buildTemperature = dependencies.buildTemperature === undefined ? BUILD_TEMPERATURE : dependencies.buildTemperature;
   const contextLimitTokens = dependencies.contextLimitTokens ?? 200000;
-  const compactionReserve = isolatedConfig(buildTemperature, contextLimitTokens).compaction.reserved;
+  const configuredSteps = normalizeAgentSteps(dependencies.steps);
+  const steps = Number.isFinite(configuredSteps) ? configuredSteps : undefined;
+  const compactionReserve = isolatedConfig(buildTemperature, contextLimitTokens, steps).compaction.buffer;
   const root = path.join(directory, 'opencode-headless');
   const workdir = path.join(root, 'workspace');
   const spawnProcess = dependencies.spawn ?? spawn;
@@ -107,7 +144,9 @@ function createOpenCodeHeadless(directory, dependencies = {}) {
   let ownerRecord = null;
   let child = null, baseUrl = '', authorization = '', startedAt = 0, lastError = '';
   let pending = Promise.resolve(), startup = null, idleTimer = null, idleExpiresAt = 0, leases = 0, disposed = false, generation = 0;
+  const queue = { depth: 0, waitMs: 0, maxWaitMs: 0 };
   let preparation = null, preparedKey = '', preparedDirectory = '', preparedModelId = null, preparationError = '';
+  const verifiedModels = new Map();
   const credentialIdentity = () => crypto.createHash('sha256').update(String(dependencies.getProviderKey?.() ?? '')).digest('hex');
   const preparationKey = (directory, identity = credentialIdentity(), modelId = null) => `${generation}:${path.resolve(directory)}:${identity}:${modelId ?? ''}`;
   const lifetime = new AbortController();
@@ -115,7 +154,8 @@ function createOpenCodeHeadless(directory, dependencies = {}) {
   const clearIdle = () => { if (idleTimer) clearTimeout(idleTimer); idleTimer = null; idleExpiresAt = 0; };
   function stop() {
     clearIdle(); generation++;
-    preparedKey = ''; preparationError = '';
+    preparedKey = ''; preparationError = ''; verifiedModels.clear();
+    if (ownerRecord) { try { ownership?.clear(ownerRecord.owner); } catch {} ownerRecord = null; }
     const owned = child; child = null; baseUrl = ''; authorization = ''; startedAt = 0;
     if (owned && owned.exitCode === null) {
       if (owned.reattached) {
@@ -162,6 +202,19 @@ function createOpenCodeHeadless(directory, dependencies = {}) {
       const epoch = generation;
       fs.mkdirSync(workdir, { recursive: true });
       fs.mkdirSync(path.join(root, 'home'), { recursive: true });
+      const configSkills = path.join(root, 'config', 'opencode', 'skills');
+      const homeSkills = path.join(root, 'home', '.opencode', 'skills');
+      const sourceSkills = path.resolve(__dirname, 'skills');
+      try {
+        if (!fs.existsSync(configSkills)) {
+          fs.mkdirSync(path.dirname(configSkills), { recursive: true });
+          fs.symlinkSync(sourceSkills, configSkills, 'junction');
+        }
+        if (!fs.existsSync(homeSkills)) {
+          fs.mkdirSync(path.dirname(homeSkills), { recursive: true });
+          fs.symlinkSync(sourceSkills, homeSkills, 'junction');
+        }
+      } catch { /* Non-critical skill junction setup */ }
       const retained = await ownership?.reconnect(fetchRequest, AbortSignal.any([lifetime.signal, signal ?? lifetime.signal, AbortSignal.timeout(1500)]));
       if (retained) {
         if (disposed || signal?.aborted || generation !== epoch) throw cancelled();
@@ -172,10 +225,11 @@ function createOpenCodeHeadless(directory, dependencies = {}) {
           signal: AbortSignal.any([lifetime.signal, signal ?? lifetime.signal, AbortSignal.timeout(5000)]),
         });
         const agents = response.ok ? await response.json() : null;
-        if (!Array.isArray(agents) || !agents.some(agent => agent.name === 'build' && (agent.temperature ?? null) === buildTemperature)
+        if (!Array.isArray(agents) || !agents.some(agent => agent.name === 'build'
+          && (agent.temperature ?? null) === buildTemperature && (agent.steps ?? null) === (steps ?? null))
           || !agents.some(agent=>agent.name==='orvix_review'&&agent.prompt===isolatedConfig(buildTemperature).agent.orvix_review.prompt)
           || !agents.some(agent=>agent.name==='orvix_conversation'&&agent.prompt===isolatedConfig(buildTemperature).agent.orvix_conversation.prompt)) {
-          throw new Error('The retained OpenCode worker has different sampling or analysis settings. Stop that owned worker and restart Orvix before continuing; its saved task is unchanged.');
+          throw new Error('The retained OpenCode worker has different sampling, step or analysis settings. Stop that owned worker and restart Orvix before continuing; its saved task is unchanged.');
         }
         child = { pid: retained.pid, exitCode: null, reattached: true, owner: retained.owner };
         ownerRecord = retained; baseUrl = retained.url; authorization = retained.authorization; startedAt = retained.createdAt;
@@ -187,7 +241,7 @@ function createOpenCodeHeadless(directory, dependencies = {}) {
       if (disposed || signal?.aborted || generation !== epoch) throw cancelled();
       const executable = dependencies.binary ?? runtimeBinary();
       const processChild = spawnProcess(executable, ['--pure', 'serve', '--hostname', '127.0.0.1', '--port', String(port)], {
-        cwd: workdir, env: isolatedEnvironment(root, password, process.env, buildTemperature, contextLimitTokens), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+        cwd: workdir, env: isolatedEnvironment(root, password, process.env, buildTemperature, contextLimitTokens, steps), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
       });
       child = processChild;
       ownerRecord = Number.isInteger(processChild.pid) ? ownership?.save(processChild.pid, port, `Basic ${Buffer.from(`orvix:${password}`).toString('base64')}`, executable) ?? null : null;
@@ -220,7 +274,7 @@ function createOpenCodeHeadless(directory, dependencies = {}) {
     })().catch(error => { lastError = error.message; stop(); throw error; }).finally(() => { startup = null; });
     return startup;
   }
-  async function api(endpoint, { method = 'GET', body, signal, timeoutMs = 15000, directory } = {}) {
+  async function api(endpoint, { method = 'GET', body, signal, timeoutMs = 60000, directory } = {}) {
     // A crashed owned worker can restart against its existing private database.
     // Callers reconcile the retained session before submitting further work.
     if (!baseUrl) await start(signal);
@@ -245,18 +299,28 @@ function createOpenCodeHeadless(directory, dependencies = {}) {
   }
   function exclusive(signal, callback) {
     if (disposed || signal?.aborted) return Promise.reject(cancelled());
-    clearIdle(); leases++;
+    clearIdle(); leases++; queue.depth = leases;
+    const enqueuedAt = Date.now();
     let begun = false;
     const job = pending.catch(() => {}).then(async () => {
       if (disposed || signal?.aborted) throw cancelled();
       begun = true;
+      queue.waitMs = Date.now() - enqueuedAt;
+      queue.maxWaitMs = Math.max(queue.maxWaitMs, queue.waitMs);
+      if (queue.waitMs >= 1000) console.info('[Orvix perf]', JSON.stringify({ op: 'worker-queue', ms: queue.waitMs, depth: queue.depth, pid: child?.pid ?? null }));
       await start(signal);
       let originalFailure;
       try {
         const identity = credentialIdentity();
         await providerAuth?.prepare(api, signal);
         return await callback({ api, workdir, supportsAsyncPrompts: true,
-          verifyModel: (directory, id, requestSignal, options) => resolveOpenCodeModel(api, directory, id, requestSignal, options),
+          verifyModel: async (directory, id, requestSignal, options) => {
+            const cacheKey = `${generation}:${path.resolve(directory)}:${identity}:${id}`;
+            if (verifiedModels.has(cacheKey)) return verifiedModels.get(cacheKey);
+            const resolved = await resolveOpenCodeModel(api, directory, id, requestSignal, options);
+            verifiedModels.set(cacheKey, resolved);
+            return resolved;
+          },
           markPrepared: (directory, modelId) => markPrepared(directory, identity, modelId),
           prepareLocation: providerAuth ? ((directory, requestSignal) => providerAuth.prepareLocation(api, directory, requestSignal)) : undefined,
           events: async (eventSignal, directory) => {
@@ -277,7 +341,7 @@ function createOpenCodeHeadless(directory, dependencies = {}) {
           originalFailure.message += ' Native provider credential cleanup also failed; the worker was stopped.';
         }
       }
-    }).finally(() => { leases--; scheduleIdle(); });
+    }).finally(() => { leases--; queue.depth = leases; scheduleIdle(); });
     pending = job.catch(() => {});
     if (!signal) return job;
     return new Promise((resolve, reject) => {
@@ -325,11 +389,12 @@ function createOpenCodeHeadless(directory, dependencies = {}) {
     return status();
   }
   const status = () => ({ running: Boolean(child && baseUrl), starting: Boolean(startup), preparing: Boolean(preparation), prepared: Boolean(child && baseUrl && preparedKey && preparedKey === preparationKey(preparedDirectory, undefined, preparedModelId)), preparedModelId, preparationError,
-    queued: leases, pid: child?.pid ?? null, startedAt, idleMs, idleExpiresAt: idleExpiresAt || null, keepAlive, error: lastError, buildTemperature, contextLimitTokens, compactionReserve, runtimeVersion: require('opencode-ai/package.json').version });
+    queued: leases, queue: { ...queue }, pid: child?.pid ?? null, startedAt, idleMs, idleExpiresAt: idleExpiresAt || null, keepAlive, error: lastError, buildTemperature, contextLimitTokens, steps, compactionReserve, runtimeVersion: require('opencode-ai/package.json').version });
   return {
     exclusive, prepare, connect: async signal => { await start(signal); scheduleIdle(); return status(); }, setKeepAlive, status,
+    stop: () => stop(),
     retireIdle: () => { keepAlive = false; retireWhenIdle = true; scheduleIdle(); },
     shutdown: () => { disposed = true; lifetime.abort(); stop(); },
   };
 }
-module.exports = { createOpenCodeHeadless, isolatedConfig, isolatedEnvironment, runtimeBinary, abortable, unusedPort };
+module.exports = { createOpenCodeHeadless, isolatedConfig, isolatedEnvironment, runtimeBinary, abortable, unusedPort, BUILD_TEMPERATURE, nativeSessionPermissions, NATIVE_SAFE_ALLOW, NATIVE_ALWAYS_DENY };

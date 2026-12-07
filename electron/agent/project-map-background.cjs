@@ -29,13 +29,13 @@ function createBackgroundIndexer(app) {
     instance.on('exit', code => { if (worker === instance) stop(new Error(`Project indexer exited (${code}).`)); });
     return instance;
   }
-  function refresh(root, taskId, signal) {
+  function refresh(root, taskId, signal, reason = 'unspecified') {
     if (signal.aborted) return Promise.reject(new Error('Task cancelled.'));
     clearTimeout(idleTimer); const instance = getWorker(); instance.ref(); const id = ++nextId;
     return new Promise((resolve, reject) => {
       const abort = () => { if (!pending.delete(id)) return; signal.removeEventListener('abort', abort); instance.postMessage({ id, cancel: true }); reject(new Error('Task cancelled.')); idle(); };
       pending.set(id, { resolve, reject, abort, signal }); signal.addEventListener('abort', abort, { once: true });
-      instance.postMessage({ id, root, taskId }); if (signal.aborted) abort();
+      instance.postMessage({ id, root, taskId, reason }); if (signal.aborted) abort();
     });
   }
   return { refresh, shutdown: stop };

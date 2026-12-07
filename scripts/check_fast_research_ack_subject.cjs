@@ -1,4 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),Module=require('node:module');
+const {installAckAudioFetch}=require('./fastAckAudioFixture.cjs');
+installAckAudioFetch();
 function load(file){const m=new Module(__filename,module);m.paths=module.paths;m._compile(require('esbuild').buildSync({entryPoints:[path.join(__dirname,'../src',file)],bundle:true,platform:'node',format:'cjs',external:['@google/genai'],write:false,logLevel:'silent'}).outputFiles[0].text,__filename);return m.exports;}
 const {researchNotice,matchesResearchNotice,researchNoticeFallback}=load('fastResearchAcknowledgment.ts');
 const {progressContext,FastProgressVoice}=load('fastProgressVoice.ts');
@@ -11,10 +13,10 @@ const read=()=>progressContext('tool','Compare GPT and Gemini models','read_web_
 function detail(c,previous='তথ্যটা খুঁজে দেখি।'){return {...c,researchNotice:researchNotice(c,previous,true)};}
 function fixture(t){const voice=new FastProgressVoice(),sent=[];voice.session={sendClientContent:x=>sent.push(x),close(){}};t.after(()=>voice.close());return {voice,sent};}
 
-test('first search keeps instant prepared speech; following read cannot use a generic clip',()=>{
+test('first search keeps instant prepared speech; following read cannot use a generic clip',async()=>{
  const c=progressContext('tool','Search GPT models','web_search',{query:'GPT models'});
- assert.equal(researchNotice(c,'',false),undefined);assert.ok(preparedToolAcknowledgment(c,'bn'));
- assert.equal(read().operation.subject,'GPT');assert.equal(preparedToolAcknowledgment(detail(read()),'bn'),undefined);
+ assert.equal(researchNotice(c,'',false),undefined);assert.ok(await preparedToolAcknowledgment(c,'bn'));
+ assert.equal(read().operation.subject,'GPT');assert.equal(await preparedToolAcknowledgment(detail(read()),'bn'),undefined);
 });
 test('following operation names its own publisher, not the comparison partner or private URL data',()=>{
  const c=progressContext('tool','Compare GPT and Gemini','read_web_page',{url:'https://ai.google.dev/gemini-api/docs/pricing?key=TOKEN'});

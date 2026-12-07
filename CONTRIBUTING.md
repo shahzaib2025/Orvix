@@ -54,6 +54,10 @@ We are committed to providing a friendly, welcoming, and inclusive environment f
    ```bash
    npm run build
    ```
+   Every push and pull request also runs the blocking `check` workflow
+   (typecheck + offline contract tests + production build on Windows).
+   Keep it green — do not ship with a red gate. Live (`:live`), native
+   (`:native`), and browser suites stay manual/nightly.
 4. **Commit your changes**:
    Follow conventional commits:
    * `feat: add new tool routing provider`

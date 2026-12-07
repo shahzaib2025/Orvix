@@ -10,7 +10,7 @@ const disabledModels = [
 ];
 const disabledIDs = new Set(disabledModels.map(model => model.id));
 const ttl = 6 * 60 * 60 * 1000;
-const catalogSource = 'configured-providers-v1';
+const catalogSource = 'configured-providers-v2';
 let runtime, target, pending, onChange = () => {}, retryAt = 0;
 let retiredModels = new Map();
 let state = { models: fallback.map(model => ({ ...model, variants: [] })), excluded: [], updatedAt: 0, stale: true, error: '' };
@@ -32,7 +32,19 @@ function normalizeFreeModels(providers, live) {
     models.push({ id: `opencode/${item.id}`, name: String(item.name || item.id).slice(0, 150), route,
       input: caps.input.image ? ['text', 'image'] : ['text'], supportsTemperature: caps.temperature === true,
       variants: Object.keys(item.variants ?? {}).filter(value => /^[\w-]{1,30}$/.test(value)),
-      contextLength: Number(item.limit?.context) || null, outputLimit: Number(item.limit?.output) || null });
+      contextLength: Number(item.limit?.context) || null, outputLimit: Number(item.limit?.output) || null,
+      supports: {
+        tools: caps.toolcall === true,
+        reasoning: caps.reasoning === true,
+        vision: caps.input?.image === true,
+        audio: caps.input?.audio === true,
+        video: caps.input?.video === true,
+        structuredOutput: caps.structured_output === true,
+        temperature: caps.temperature === true,
+        systemUpdates: caps.system_updates === true,
+      },
+      family: typeof item.family === 'string' ? item.family.slice(0, 60) : '',
+      description: typeof item.description === 'string' ? item.description.slice(0, 220) : '' });
   }
   if (!models.length) throw new Error('OpenCode advertised no compatible free models. The previous catalog has been retained.');
   for (const id of ids) if ((id.endsWith('-free') || id === 'big-pickle') && !models.some(model => model.id === `opencode/${id}`) && !excluded.some(model => model.id === `opencode/${id}`)) excluded.push({ id: `opencode/${id}`, name: id, reason: 'No compatible free-agent metadata is advertised by this OpenCode runtime.' });

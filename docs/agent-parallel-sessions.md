@@ -8,7 +8,7 @@ OpenCode starts a separate authenticated worker lazily for each task. Catalog di
 
 Writing sessions reserve canonical project roots, including overlapping parent/child paths. A conflicting writer waits with a visible explanation while unrelated work continues. Read-only research can run concurrently. Cancelled waiters never execute. Use different project folders for independent website jobs. This feature does not create worktrees or merge files automatically.
 
-Reload restores all active runs. Restarted, interrupted work uses the existing safe resume path; uncertain file changes are not replayed automatically. Existing conversations inherit missing preferences once. Each session preserves the existing 200K compaction policy and permission modes. Provider throttling and machine resource limits still apply; failures are scoped to the originating request.
+Reload restores all active runs. Restarted, interrupted work uses the existing safe resume path; uncertain file changes are not replayed automatically. Existing conversations inherit missing preferences once. Each session uses the selected model's advertised context window and compacts at 90% of it; permission modes are preserved. Provider throttling and machine resource limits still apply; failures are scoped to the originating request.
 
 ## Validation
 

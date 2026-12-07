@@ -1,0 +1,368 @@
+/* ==========================================================================
+   WhatsApp Page - Master Automation Switcher & Header Controls
+   Ultra-premium, matte obsidian aesthetic with precision telemetry
+   ========================================================================== */
+
+.whatsapp-page-view {
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.whatsapp-page-view > .page-content {
+  width: 100% !important;
+  max-width: 100% !important;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 32px 60px;
+  box-sizing: border-box;
+}
+
+.whatsapp-page-view > .page-content.whatsapp-chat-page-content {
+  padding: 0 !important;
+  height: 100% !important;
+  overflow: hidden !important;
+}
+
+.whatsapp-page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  animation: wa-page-appear 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes wa-page-appear {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Master Slot in Page Header */
+.wa-header-master-slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: flex-end;
+  margin-bottom: 2px;
+  position: relative;
+}
+
+/* Master Pill Button */
+.wa-master-toggle-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 7px 6px 14px;
+  border-radius: 9999px;
+  cursor: pointer;
+  user-select: none;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  outline: none;
+}
+
+.wa-master-toggle-pill:focus-visible {
+  box-shadow: 0 0 0 2px rgba(37, 211, 102, 0.5), 0 0 20px rgba(37, 211, 102, 0.2);
+}
+
+/* Active State */
+.wa-master-toggle-pill.is-active {
+  background: linear-gradient(135deg, rgba(17, 25, 21, 0.94) 0%, rgba(13, 18, 16, 0.98) 100%);
+  border: 1px solid rgba(37, 211, 102, 0.32);
+  box-shadow:
+    0 8px 24px -4px rgba(0, 0, 0, 0.55),
+    0 0 22px -3px rgba(37, 211, 102, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.wa-master-toggle-pill.is-active:hover {
+  transform: translateY(-1px);
+  border-color: rgba(37, 211, 102, 0.48);
+  box-shadow:
+    0 10px 28px -4px rgba(0, 0, 0, 0.65),
+    0 0 28px -2px rgba(37, 211, 102, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+/* Paused State */
+.wa-master-toggle-pill.is-paused {
+  background: linear-gradient(135deg, rgba(25, 27, 34, 0.9) 0%, rgba(18, 19, 25, 0.95) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.wa-master-toggle-pill.is-paused:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.16);
+  background: linear-gradient(135deg, rgba(30, 32, 41, 0.92) 0%, rgba(21, 23, 30, 0.97) 100%);
+}
+
+.wa-master-toggle-pill:active {
+  transform: translateY(0) scale(0.985);
+}
+
+/* Left Info Stack */
+.wa-master-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.wa-master-status-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.wa-master-beacon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 9px;
+  height: 9px;
+}
+
+.wa-beacon-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transition: background 0.2s ease;
+}
+
+.wa-beacon-dot.online {
+  background: #25d366;
+  box-shadow: 0 0 8px rgba(37, 211, 102, 0.9);
+}
+
+.wa-beacon-dot.offline {
+  background: #64748b;
+  box-shadow: none;
+}
+
+.wa-beacon-pulse {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: rgba(37, 211, 102, 0.45);
+  animation: wa-beacon-ripple 2s cubic-bezier(0, 0.2, 0.8, 1) infinite;
+}
+
+@keyframes wa-beacon-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+
+.wa-master-eyebrow {
+  font-family: Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+  color: #8b92a4;
+  line-height: 1;
+}
+
+.wa-master-caption {
+  display: flex;
+  align-items: center;
+}
+
+.wa-master-state-text {
+  font-family: Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  transition: color 0.2s ease;
+}
+
+.wa-master-toggle-pill.is-active .wa-master-state-text {
+  color: #34d399;
+}
+
+.wa-master-toggle-pill.is-paused .wa-master-state-text {
+  color: #94a3b8;
+}
+
+/* Divider */
+.wa-master-divider {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+/* Slider Track */
+.wa-master-switch-track {
+  position: relative;
+  width: 58px;
+  height: 28px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  transition: all 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  box-sizing: border-box;
+}
+
+.wa-master-switch-track.track-on {
+  background: linear-gradient(135deg, #25d366 0%, #15803d 100%);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.25),
+    0 0 14px rgba(37, 211, 102, 0.35);
+}
+
+.wa-master-switch-track.track-off {
+  background: #1e2029;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.wa-track-label {
+  font-family: Manrope, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  transition: opacity 0.18s ease;
+  user-select: none;
+}
+
+.wa-track-label.on-label {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.wa-track-label.off-label {
+  color: #64748b;
+  margin-left: auto;
+}
+
+.wa-master-switch-track.track-on .wa-track-label.off-label {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.wa-master-switch-track.track-off .wa-track-label.on-label {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Sliding Thumb */
+.wa-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  transition:
+    transform 0.28s cubic-bezier(0.34, 1.45, 0.64, 1),
+    background 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.wa-master-switch-track.track-on .wa-switch-thumb {
+  transform: translateX(29px);
+  background: #ffffff;
+  color: #15803d;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.wa-master-switch-track.track-off .wa-switch-thumb {
+  transform: translateX(0);
+  background: #343847;
+  color: #94a3b8;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* Toast feedback chip */
+.wa-engine-toast {
+  position: fixed;
+  bottom: 24px;
+  right: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  z-index: 9999;
+  animation: wa-toast-slide 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+@keyframes wa-toast-slide {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.wa-engine-toast.active {
+  background: rgba(18, 25, 21, 0.95);
+  border: 1px solid rgba(37, 211, 102, 0.4);
+  color: #ecfdf5;
+}
+
+.wa-engine-toast.paused {
+  background: rgba(28, 29, 36, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f1f5f9;
+}
+
+.wa-toast-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.wa-engine-toast.active .wa-toast-dot {
+  background: #25d366;
+  box-shadow: 0 0 10px #25d366;
+}
+
+.wa-engine-toast.paused .wa-toast-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.7);
+}
+
+/* Responsive adjustments */
+@media (max-width: 720px) {
+  .wa-header-master-slot {
+    align-self: flex-start;
+    margin-top: 12px;
+  }
+}

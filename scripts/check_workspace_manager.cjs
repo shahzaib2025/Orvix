@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createWorkspaceManager, protectedComponent, protectedPath } = require('../electron/agent/workspace-manager.cjs');
+const { createWorkspaceManager, protectedComponent, protectedPath, isBroadContainer } = require('../electron/agent/workspace-manager.cjs');
 
 function fixture(t) {
   const scratch = path.resolve('scratch');
@@ -46,4 +46,44 @@ test('protected-path denials identify the matched folder component', async t => 
     assert.equal(error.protectedComponent, 'AppData');
     return true;
   });
+});
+
+test('broad containers like Desktop cannot be opened or auto-approved as workspaces', async t => {
+  const { workspaces } = fixture(t);
+  const desktop = path.join(os.homedir(), 'Desktop');
+  assert.equal(isBroadContainer(desktop), true);
+  assert.equal(isBroadContainer(os.homedir()), true);
+
+  await assert.rejects(workspaces.open('desktop-test', desktop, async () => true), error => {
+    assert.match(error.message, /broad personal folders/i);
+    return true;
+  });
+
+  // Attempting to assert a file directly on desktop must not auto-open Desktop as workspace
+  const randomDesktopFile = path.join(desktop, 'orvix-test-file-never-open.txt');
+  assert.throws(() => workspaces.assert('desktop-test', randomDesktopFile), error => {
+    assert.match(error.message, /Path is outside this task’s open workspaces/i);
+    return true;
+  });
+  assert.deepEqual(workspaces.list('desktop-test'), []);
+});
+
+test('subfolder project on Desktop auto-opens only the subfolder and never Desktop itself', async t => {
+  const { workspaces } = fixture(t);
+  const desktop = path.join(os.homedir(), 'Desktop');
+  const projectSubfolder = path.join(desktop, 'orvix-test-auto-site');
+  const targetFile = path.join(projectSubfolder, 'index.html');
+
+  t.after(() => {
+    try { fs.rmSync(projectSubfolder, { recursive: true, force: true }); } catch {}
+  });
+
+  const resolved = workspaces.assert('subfolder-test', targetFile);
+  assert.equal(resolved, targetFile);
+
+  const openWorkspaces = workspaces.list('subfolder-test');
+  assert.equal(openWorkspaces.length, 1);
+  assert.equal(path.resolve(openWorkspaces[0]), path.resolve(projectSubfolder));
+  // Crucial: Desktop root must never be in open workspaces
+  assert.equal(openWorkspaces.includes(desktop), false);
 });

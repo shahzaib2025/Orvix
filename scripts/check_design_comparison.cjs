@@ -5,6 +5,25 @@ const {createDesignReview}=require('../electron/agent/design-review.cjs');
 const {createVisualAssetLookup}=require('../electron/agent/visual-asset-search.cjs');
 const signal=()=>new AbortController().signal;
 const brief={audience:'Readers',primary_action:'Read',direction:'A full-width typographic opening',signature:'Dominant text',responsive:'Stacked',storyboard:'Large full-width headline above a small bottom artwork; supporting sections follow.'};
+// Compact valid competition storyboard for fixtures that must pass the brief loop.
+const OPTIONS_STORYBOARD=`Option A:
+design name: Split Field
+design description: A calm editorial page with a visible action and layered proof.
+Hero: headline left, card rows and action right; mobile stacks copy, cards, action.
+2nd section: proof strip with three short claims and a quiet image.
+3rd section: project story in a single reading column.
+
+Option B (not for construction):
+design name: Poster Index
+design description: A centered poster-led page with a compact chapter index.
+Hero: centered poster and compact headline; mobile stacks poster, copy, action.
+2nd section: chapter index with numbered rows and a fixed margin.
+3rd section: story chapters below the index.
+
+Selected: Option A.
+Selection reason: A and B differ in reading path: A keeps the action beside a lateral proof row while B centers a poster and defers the index. A keeps the primary action visible throughout and is calmer on narrow screens.
+Selected layout blueprint: first viewport headline left, card rows and action right, followed by proof strip and story; mobile stacks in reading order with reduced motion as static content.`;
+const OPTIONS_MOTION='A restrained product reveal with one authored artwork layer and settled text.';
 const composition={version:1,hero:{relationship:'text-left-media-right',media:'image',text:{x:.1,y:.2,width:.4,height:.4},focal:{x:.6,y:.2,width:.3,height:.5}},sections:[{purpose:'hero',layout:'columns',columns:2,groupCount:2,media:['image'],x:0,y:0,width:1,height:1}]};
 const prior=[{taskId:'earlier',brief:{direction:'Split text and tilted paper artwork'},observedComposition:{version:1,views:[{width:1440,composition}]}}];
 test('one failed comparison is retried with real provider cancellation and the reply is validated',async()=>{
@@ -39,6 +58,7 @@ test('sanitized compact evidence excludes URLs, copy and private fields, caps re
  assert.equal(records.length,3);assert.equal(records[0].observed[0].hero.relationship,'text-left-media-right');
  assert.doesNotMatch(JSON.stringify(records),/secret|private.png/);
  assert.equal(compactBrief({...brief,storyboard:'x'.repeat(10000)}).storyboard.length,1500);
+ assert.equal(compactBrief({ ...brief, motion: 'A drawn growth language with masked typography' }).motion, 'A drawn growth language with masked typography');
 });
 test('retry use persists across candidates/resume and unavailable is not cached as accepted',async()=>{
  let calls=0;const compare=async()=>{calls++;throw Error('Provider offline');};
@@ -57,7 +77,8 @@ for(const profile of ['normal','medium','max'])test(`${profile} rendered drift h
  const design=createDesignReview({enabled:true,profile,mode:'off',brief:'Create a new website',priorDesigns:prior,signal:signal(),evidence:{record:()=>({id:'test'})},
   review:async(_text,_images,purpose)=>{purposes.push(purpose);return{text:JSON.stringify(purpose==='originality'?{status:'distinct',summary:'Different proposal'}:
    ++rendered===1?{status:'drifted',summary:'Reverted to prior split',observation:'Headline/action occupy the same left block and focal artwork the same right column',matchedTaskId:'earlier'}:{status:'matches',summary:'Chosen geometry observed'})};}});
- await design.setBrief(brief);
+ design.assertConstruction('read_agent_skill', { id: 'website_layout_options' });
+ await design.setBrief({...brief,storyboard:profile==='max'?OPTIONS_STORYBOARD:brief.storyboard,...(profile==='max'?{motion:OPTIONS_MOTION}:{})});
  const result=()=>({views:[{width:1440,metrics:{composition}}]});
  const first=result();await design.capture(first,{},'source-1');
  assert.equal(first.compositionCheck.status,'drifted');assert.match((await design.evaluate('source-1')).feedback,/single targeted correction/);

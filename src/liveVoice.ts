@@ -7,6 +7,7 @@ import { screenSharingCommand } from './screenSharingCommands';
 import { isMemoryControl } from './companionMemory';
 import { ThinkingVoiceSession, formatUserIdentityContext } from "./thinkingVoice";
 import type {
+  FastThinkingDepth,
   ThinkingDepth,
   UserIdentity,
   VoiceProgress,
@@ -15,7 +16,7 @@ import type {
 } from "./thinkingVoice";
 
 export type VoiceProfile = "Fast" | "Thinking";
-export type { ThinkingDepth, UserIdentity, VoiceProgress, VoiceStatus, VoiceTranscript };
+export type { FastThinkingDepth, ThinkingDepth, UserIdentity, VoiceProgress, VoiceStatus, VoiceTranscript };
 export { formatUserIdentityContext };
 
 export interface VoiceCallbacks {
@@ -38,17 +39,20 @@ export class VoiceSession {
 
   constructor(
     readonly profile: VoiceProfile,
-    readonly depth: ThinkingDepth,
+    readonly depth: ThinkingDepth | FastThinkingDepth,
     history: { role: "user" | "assistant"; text: string; delivery?: "complete" | "interrupted" }[],
     callbacks: VoiceCallbacks,
     userIdentity?: UserIdentity | null,
-    memoryProjectId?: string
+    memoryProjectId?: string,
+    options?: { lastActiveAt?: number; autoGreeting?: boolean }
   ) {
     const connectedCallbacks:VoiceCallbacks={...callbacks,onStatus:(status,detail)=>{this.voiceStatus=status;callbacks.onStatus(status,detail);this.scheduleNotice();},onTranscript:value=>{if(value.role==='user'&&!isMemoryControl(value.text)&&!screenSharingCommand(value.text)&&!value.text.startsWith('System workflow observation')) recordTinyWorkflowHumanInput(this.profile,value.id,value.text,this.workflowSessionId);callbacks.onTranscript(value);}};
     if (profile === "Fast") {
-      this.delegate = new FastVoiceSession(history, connectedCallbacks, userIdentity);
+      const fastDepth: FastThinkingDepth = depth === "MINIMAL" || depth === "LOW" || depth === "MEDIUM" || depth === "HIGH" ? depth : "LOW";
+      this.delegate = new FastVoiceSession(history, connectedCallbacks, userIdentity, { thinkingDepth: fastDepth, ...options });
     } else {
-      this.delegate = new ThinkingVoiceSession(depth, history, connectedCallbacks, userIdentity);
+      const thinkDepth: ThinkingDepth = depth === "HIGH" || depth === "MEDIUM" ? depth : "LOW";
+      this.delegate = new ThinkingVoiceSession(thinkDepth, history, connectedCallbacks, userIdentity);
     }
     this.delegate.setMemoryProject(memoryProjectId);
   }
@@ -63,6 +67,7 @@ export class VoiceSession {
   }
 
   async start(microphone = true): Promise<void> {
+    if (this.profile !== "Fast") void window.orvixDesktop?.startVoiceService?.();
     this.unsubscribeBackground=window.orvixDesktop?.onWindowBackgrounded?.(()=>this.stop());
     connectTinyWorkflowVoice(this.workflowSessionId);
     this.unsubscribeWorkflow=window.orvixDesktop?.onTinyWorkflowEvent?.(event=>{if(['run_verified','run_needs_attention','approval_required'].includes(event.kind)||event.kind==='worker_progress'&&['approval','clarification'].includes(String(event.worker?.type))) {this.notices.push(`Run ${event.runId}: ${event.kind}. ${event.message??''}`);this.scheduleNotice();}});
@@ -87,6 +92,7 @@ export class VoiceSession {
   }
 
   stop(): void {
+    if (this.profile !== "Fast") void window.orvixDesktop?.stopVoiceService?.();
     this.unsubscribeBackground?.();this.unsubscribeBackground=undefined;
     this.unsubscribeWorkflow?.();this.unsubscribeWorkflow=undefined;clearTimeout(this.noticeTimer);this.noticeTimer=undefined;this.notices=[];connectTinyWorkflowVoice(undefined,this.workflowSessionId);
     this.delegate.setScreenSharing(false);this.delegate.stop();

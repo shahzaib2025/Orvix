@@ -1,3 +1,8 @@
+---
+name: gsap
+description: "GSAP timelines, animation ownership, lifecycle, responsive and reduced-motion behavior; technical implementation only, no page designs."
+---
+
 # GSAP animation engineering
 
 Use when a MAX task implements animation with GSAP. This is a technical skill, not a visual direction: it supplies no page, hero, section, or effect template. Select motion from the human's subject and the approved design brief.
@@ -7,6 +12,16 @@ Use when a MAX task implements animation with GSAP. This is a technical skill, n
 Inspect the website project's existing dependencies, entry points, and package manager before changing them. Add GSAP to the generated site, not Orvix's Electron runtime. Preserve the project's framework and lockfile. Check the installed version and its official API when using version-sensitive behavior or a plugin. In buildless sites, use explicitly versioned compatible imports and an HTTP preview for modules. Do not claim a library is active because it is merely imported or listed in a manifest.
 
 GSAP tweens interpolate properties over time; timelines coordinate related tweens, labels, and sequencing under one owner. Use a timeline when multiple elements express one event or state progression. Keep separate timelines only when their lifetimes or behavior are meaningfully independent. Avoid chains of unrelated timers and per-frame DOM measurements. Prefer transform and opacity when they communicate the intended change without repeated layout or paint work.
+
+### Zero-FOUC (Flash of Unstyled Content) rule
+
+Do not rely on naive, late `gsap.from()` calls on visible text or layout cards; the browser will paint the default unstyled position for a split second before JavaScript executes, causing a visible flicker. Use `gsap.set()` synchronously on initialization to capture starting transforms. If you use a CSS hidden state, scope it to a script-added class (for example `document.documentElement.classList.add('js')` with `.js .gsap-reveal { opacity: 0; ... }`) or a `@media (scripting: enabled)` block, then animate to final visible states with `gsap.to()`. Never leave essential content at `opacity: 0` when JavaScript fails.
+
+### Plugin availability and resilience
+
+GSAP 3.13+ includes the full plugin set — `SplitText`, `DrawSVGPlugin`, `MorphSVGPlugin`, `ScrambleTextPlugin`, `ScrollSmoother`, `InertiaPlugin` and the rest — in the public npm package and CDN, free for commercial use. Use the installed version and the official plugin for the technique the design actually needs; register only what the page uses, and confirm the installed export before instantiation.
+
+Keep a native, SplitType or Flubber fallback for an older pinned dependency, a missing import, or an explicit no-dependency constraint. Do not present a fallback as equivalent when the requested morph, draw or split behavior needs the real plugin; verify the installed version and report the limitation. For drag interactions, `Draggable` is part of the free core; add `InertiaPlugin` only when momentum after release is actually part of the interaction.
 
 ## Own targets and lifecycle
 

@@ -36,6 +36,7 @@ export default function DesktopPet() {
     let unsubscribeActivity: (() => void) | undefined;
     let unsubscribePetOutput: (() => void) | undefined;
     let unsubscribePosition: (() => void) | undefined;
+    let unsubscribeAgentRunning: (() => void) | undefined;
     let controller: PetController | undefined;
 
     const initialize = async () => {
@@ -90,6 +91,15 @@ export default function DesktopPet() {
         }
       });
       unsubscribeActivity = desktop.onDesktopActivity(() => controller?.notifyUserActivity());
+      unsubscribeAgentRunning = desktop.onPetAgentRunning?.(running => {
+        if (!alive) return;
+        controller?.setAgentRunning(running);
+      });
+      desktop.getPetAgentRunning?.().then(running => {
+        if (alive && running) {
+          controller?.setAgentRunning(true);
+        }
+      }).catch(() => {});
       desktop.setPetInteractive(false);
     };
 
@@ -99,6 +109,7 @@ export default function DesktopPet() {
       unsubscribeActivity?.();
       unsubscribePetOutput?.();
       unsubscribePosition?.();
+      unsubscribeAgentRunning?.();
       controller?.stop();
       controllerRef.current = null;
       positionRef.current = null;

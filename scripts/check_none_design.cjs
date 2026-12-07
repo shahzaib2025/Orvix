@@ -85,7 +85,7 @@ test('all direct transports omit automatic construction policy and advertise onl
     }
   }
   assert.equal(designExecutionInstructions('Create a complete website', 'Full access', 'none'), '');
-  for (const purpose of ['design_review', 'conversation', 'request_understanding']) assert.doesNotMatch(instructionsFor(null, 'Controlled', purpose, 'none'), /None is selected|Bundled topic skills/);
+  for (const purpose of ['design_review', 'conversation']) assert.doesNotMatch(instructionsFor(null, 'Controlled', purpose, 'none'), /None is selected|Bundled topic skills/);
 });
 test('restored skill bodies and compacted instructions cannot leak from MAX into None', () => {
   const max = { ...skills.readSkill('website_design_max'), evidenceId: 'max-proof' };
@@ -128,7 +128,7 @@ test('real native adapter respects None permission gates and keeps ordinary prev
     try {
       const response = await (await fetch(bridge.config.url, { method: 'POST', headers: { ...bridge.config.headers, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }) })).json();
       const names = response.result.tools.map(tool => tool.name);
-      assert.ok(names.includes('preview_website')); assert.ok(names.includes('find_visual_assets')); assert.ok(!names.includes('set_design_brief'));
+      assert.ok(names.includes('preview')); assert.ok(names.includes('find_images')); assert.ok(!names.includes('design_brief')); assert.ok(!names.includes('set_design_brief'));
     } finally { await bridge.close(); }
     return { text: 'No file changes were made in this routing fixture.', usage: null };
   } });
@@ -146,13 +146,11 @@ test('direct engine delivers None policy, denies design tools and saves a clean 
   let builders = 0;
   const engine = createAgentEngine({ getPath: () => root }, { getKey: () => 'fixture' }, () => {}, () => {}, {
     nativeSnapshot: async () => ({ status: 'unavailable', reason: 'Fixture' }),
-    reviewModel: async ({ purpose }) => ({ text: JSON.stringify(purpose === 'request_understanding'
-      ? { goal: 'Create a website', feature: 'Website', expectedBehavior: 'A website', exclusions: [], assumptions: [], examples: [], questions: [] }
-      : { status: 'approved', criteria: [], missingRequirements: [], reason: 'Fixture' }), calls: [] }),
+    reviewModel: async () => ({ text: JSON.stringify({ status: 'approved', criteria: [], missingRequirements: [], reason: 'Fixture' }), calls: [] }),
     requestModel: async options => {
       builders++; assert.equal(options.designProfile, 'none'); assert.deepEqual(options.skillPermissions.explicitIds, []);
       const names = options.tools.map(tool => tool.name); assert.ok(!names.includes('set_design_brief'));
-      const read = options.tools.find(tool => tool.name === 'read_agent_skill');
+      const read = options.tools.find(tool => tool.name === 'read_skill');
       assert.ok(read); assert.deepEqual(read.parameters.properties.id.enum.sort(), skills.listSkills().filter(entry=>!entry.designProfile && !entry.forDesignProfile).map(entry=>entry.id).sort());
       assert.doesNotMatch(JSON.stringify(options.history), /Follow the MAX template/);
       return { text: 'No file changes were made in this direct routing fixture.', calls: [], route: 'chat', raw: { content: 'No file changes were made.' }, usage: null };

@@ -645,6 +645,22 @@ test('send failures retain results and reconnect once instead of spinning or exe
   f.voice.receive({toolCall:{functionCalls:[{id:'one',name:'list_directory',args:{directory:'A'}}]}});await until(()=>recovery===1);
   assert.equal(f.voice.pendingResponses.length,1);assert.equal(f.voice.session,null);await tick();assert.equal(recovery,1);assert.equal(f.events.filter(e=>e==='execute:A').length,1);
 });
+test('transport recovery uses bounded backoff and a fresh budget after a stable connection',async t=>{
+  const f=fixture(t);let attempts=0,ended=0;
+  f.voice.reconnectWait=async()=>{};
+  f.voice.connect=async()=>{attempts++;f.voice.session={close(){}};f.voice.connectedAt=Date.now();};
+  f.voice.endConnection=async()=>{ended++;};
+  f.voice.reconnects=0;f.voice.session=null;f.voice.quotaFailure=false;
+  for(let i=0;i<3;i++){await f.voice.recoverConnection();assert.equal(attempts,i+1);assert.equal(ended,0);f.voice.session=null;}
+  await f.voice.recoverConnection();
+  assert.equal(attempts,3,'the retry cap stays bounded');assert.equal(ended,1,'the fourth consecutive close ends the session');
+  attempts=0;ended=0;f.voice.reconnects=3;f.voice.connectedAt=Date.now()-25_000;f.voice.session=null;await f.voice.recoverConnection();
+  assert.equal(attempts,1,'a stable connection earns a fresh recovery budget');assert.equal(ended,0);
+  attempts=0;ended=0;let setupFailures=1;f.voice.connect=async()=>{attempts++;if(setupFailures-->0)throw Error('tls setup failed');f.voice.session={close(){}};f.voice.connectedAt=Date.now();};f.voice.reconnects=0;f.voice.session=null;await f.voice.recoverConnection();
+  assert.equal(attempts,2,'a failed setup is retried within the cap');assert.equal(ended,0);
+  attempts=0;ended=0;f.voice.reconnects=0;f.voice.quotaFailure=true;f.voice.session=null;await f.voice.recoverConnection();
+  assert.equal(attempts,0,'quota failures do not spin through transport retries');assert.equal(ended,1);
+});
 test('terminal disconnection waits for speech and restores ordinary approval handling',async t=>{
   const f=fixture(t);let queueMode;
   window.orvixDesktop.setFastApprovalQueue=async enabled=>queueMode=enabled;

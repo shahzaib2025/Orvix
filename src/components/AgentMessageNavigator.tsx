@@ -1,26 +1,69 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { Bookmark } from "lucide-react";
 import "./agent-message-navigator.css";
 
 type Message = { id: string; prompt: string; reply: string; pending?: boolean };
 
-export default function AgentMessageNavigator({ scrollRef, messages, onNavigate }: {
+const MessageNavMarker = memo(function MessageNavMarker({
+  id,
+  prompt,
+  index,
+  isActive,
+  tabIndex,
+  describedBy,
+  onHover,
+  onNavigate,
+}: {
+  id: string;
+  prompt: string;
+  index: number;
+  isActive: boolean;
+  tabIndex: number;
+  describedBy?: string;
+  onHover: (id: string, button: HTMLElement) => void;
+  onNavigate: (id: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-nav-message-id={id}
+      className={`agent-message-nav-marker${isActive ? " is-active" : ""}`}
+      aria-label={`Go to message ${index + 1}: ${prompt.slice(0, 160) || "Attachments"}`}
+      aria-current={isActive ? "location" : undefined}
+      tabIndex={tabIndex}
+      aria-describedby={describedBy}
+      onPointerEnter={event => onHover(id, event.currentTarget)}
+      onFocus={event => onHover(id, event.currentTarget)}
+      onClick={() => onNavigate(id)}
+    >
+      <span aria-hidden="true" />
+    </button>
+  );
+});
+
+const AgentMessageNavigator = memo(function AgentMessageNavigator({ scrollRef, messages, onNavigate }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   messages: Message[];
   onNavigate: (id: string) => void;
 }) {
   const navRef = useRef<HTMLElement>(null);
+  const markersRef = useRef<HTMLDivElement>(null);
+  const isPointerInsideRef = useRef(false);
+  const lastMessageIdRef = useRef<string | undefined>(undefined);
+  lastMessageIdRef.current = messages.at(-1)?.id;
+
   const previewId = useId();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ id: string; top: number; width: number } | null>(null);
-  const messageIds = JSON.stringify(messages.map(message => message.id));
+  const messageIds = useMemo(() => messages.map(message => message.id).join("\0"), [messages]);
 
   useEffect(() => {
     const viewport = scrollRef.current;
     if (!viewport) return;
 
     const visibleElements = new Map<HTMLElement, number>();
+    const observedNodes = new WeakSet<HTMLElement>();
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -56,7 +99,12 @@ export default function AgentMessageNavigator({ scrollRef, messages, onNavigate 
 
     const observeNodes = () => {
       const nodes = viewport.querySelectorAll<HTMLElement>("[data-agent-message-id]");
-      nodes.forEach(node => observer.observe(node));
+      nodes.forEach(node => {
+        if (!observedNodes.has(node)) {
+          observedNodes.add(node);
+          observer.observe(node);
+        }
+      });
     };
     observeNodes();
 
@@ -66,16 +114,21 @@ export default function AgentMessageNavigator({ scrollRef, messages, onNavigate 
       scrollFrame = requestAnimationFrame(() => {
         scrollFrame = 0;
         if (viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 6) {
-          const lastId = messages.at(-1)?.id;
+          const lastId = lastMessageIdRef.current;
           if (lastId) setActiveId(curr => (curr === lastId ? curr : lastId));
         }
       });
     };
     viewport.addEventListener("scroll", onScroll, { passive: true });
 
+    let mutationFrame = 0;
     const inner = viewport.firstElementChild;
     const mutations = new MutationObserver(() => {
-      observeNodes();
+      if (mutationFrame) return;
+      mutationFrame = requestAnimationFrame(() => {
+        mutationFrame = 0;
+        observeNodes();
+      });
     });
     if (inner) {
       mutations.observe(inner, { childList: true });
@@ -83,23 +136,52 @@ export default function AgentMessageNavigator({ scrollRef, messages, onNavigate 
 
     return () => {
       if (scrollFrame) cancelAnimationFrame(scrollFrame);
+      if (mutationFrame) cancelAnimationFrame(mutationFrame);
       viewport.removeEventListener("scroll", onScroll);
       observer.disconnect();
       mutations.disconnect();
     };
-  }, [scrollRef, messageIds, messages]);
+  }, [scrollRef, messageIds]);
 
-  const openPreview = (id: string, button: HTMLElement) => {
+  // Keep the active marker visible inside the capped rail without scrolling outer viewports
+  useEffect(() => {
+    const markersEl = markersRef.current;
+    if (!markersEl || !activeId || isPointerInsideRef.current) return;
+    if (markersEl.scrollHeight <= markersEl.clientHeight + 1) return;
+    const activeBtn = markersEl.querySelector<HTMLElement>(`.agent-message-nav-marker.is-active`);
+    if (!activeBtn) return;
+    const btnTop = activeBtn.offsetTop;
+    const btnBottom = btnTop + activeBtn.offsetHeight;
+    if (btnTop < markersEl.scrollTop) {
+      markersEl.scrollTop = btnTop;
+    } else if (btnBottom > markersEl.scrollTop + markersEl.clientHeight) {
+      markersEl.scrollTop = btnBottom - markersEl.clientHeight;
+    }
+  }, [activeId, messageIds]);
+
+  const openPreview = useCallback((id: string, button: HTMLElement) => {
     const nav = navRef.current;
     if (!nav) return;
     const offset = button.getBoundingClientRect().top - nav.getBoundingClientRect().top;
-    setPreview({ id, top: Math.max(0, Math.min(offset - 20, nav.clientHeight - 132)), width: Math.min(320, (scrollRef.current?.clientWidth ?? 385) - 65) });
-  };
-  const selected = messages.find(message => message.id === preview?.id);
+    setPreview({
+      id,
+      top: Math.max(0, Math.min(offset - 20, nav.clientHeight - 132)),
+      width: Math.min(320, (scrollRef.current?.clientWidth ?? 385) - 65),
+    });
+  }, [scrollRef]);
+
+  const selected = useMemo(
+    () => (preview ? messages.find(message => message.id === preview.id) : undefined),
+    [preview, messages],
+  );
   if (!messages.length) return null;
 
   return <nav className="agent-message-nav" ref={navRef} aria-label="Messages in this conversation"
-    onPointerLeave={() => { if (!navRef.current?.contains(document.activeElement)) setPreview(null); }}
+    onPointerEnter={() => { isPointerInsideRef.current = true; }}
+    onPointerLeave={() => {
+      isPointerInsideRef.current = false;
+      if (!navRef.current?.contains(document.activeElement)) setPreview(null);
+    }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setPreview(null); }}
     onKeyDown={event => {
       if (event.key === "Escape") { setPreview(null); return; }
@@ -110,20 +192,30 @@ export default function AgentMessageNavigator({ scrollRef, messages, onNavigate 
       event.preventDefault();
       buttons[Math.max(0, Math.min(buttons.length - 1, next))]?.focus();
     }}>
-    <div className="agent-message-nav-markers" style={{ height: `min(100%, ${messages.length * 10}px)` }}>
-      {messages.map((message, index) => <button key={message.id} type="button"
-        className={`agent-message-nav-marker${activeId === message.id ? " is-active" : ""}`}
-        aria-label={`Go to message ${index + 1}: ${message.prompt.slice(0, 160) || "Attachments"}`}
-        aria-current={activeId === message.id ? "location" : undefined}
-        tabIndex={activeId === message.id || (!activeId && index === 0) ? 0 : -1}
-        aria-describedby={preview?.id === message.id ? previewId : undefined}
-        onPointerEnter={event => openPreview(message.id, event.currentTarget)}
-        onFocus={event => openPreview(message.id, event.currentTarget)}
-        onClick={() => onNavigate(message.id)}><span aria-hidden="true" /></button>)}
+    <div
+      ref={markersRef}
+      className="agent-message-nav-markers"
+      onScroll={() => setPreview(curr => (curr ? null : curr))}
+    >
+      {messages.map((message, index) => (
+        <MessageNavMarker
+          key={message.id}
+          id={message.id}
+          prompt={message.prompt}
+          index={index}
+          isActive={activeId === message.id}
+          tabIndex={activeId === message.id || (!activeId && index === 0) ? 0 : -1}
+          describedBy={preview?.id === message.id ? previewId : undefined}
+          onHover={openPreview}
+          onNavigate={onNavigate}
+        />
+      ))}
     </div>
     {selected && <div id={previewId} role="tooltip" className="agent-message-nav-preview" style={{ top: preview?.top, width: preview?.width }}>
-      <div className="agent-message-nav-preview-heading"><strong>{selected.prompt || "Attachments"}</strong><Bookmark size={14} aria-hidden="true" /></div>
-      {(selected.reply || selected.pending) && <p>{selected.reply || "Working on this message…"}</p>}
+      <div className="agent-message-nav-preview-heading"><strong>{selected.prompt.slice(0, 240) || "Attachments"}</strong><Bookmark size={14} aria-hidden="true" /></div>
+      {(selected.reply || selected.pending) && <p>{selected.reply ? selected.reply.slice(0, 360) : "Working on this message…"}</p>}
     </div>}
   </nav>;
-}
+});
+
+export default AgentMessageNavigator;

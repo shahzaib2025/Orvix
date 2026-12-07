@@ -2,10 +2,31 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const HEIGHT = 192, GAP = 12, MIN_VISIBLE = 1500;
 function createNotifications({ BrowserWindow, ipcMain, screen, onStatus, onOpen, onCancelShutdown, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now }) {
-  const active = new Map(), slots = new Set(), queue = []; let stopped = false, queueTimer = null;
+  const active = new Map(), slots = new Set(), queue = []; let stopped = false, queueTimer = null, idleSlotTimer = null;
   const report = (notice, status, message) => onStatus?.({ ...notice, status, message, ...(status === 'shown' ? { shownAt: now(), deliveryMs: now() - notice.queuedAt } : {}) });
   const area = () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const capacity = () => Math.max(1, Math.min(3, Math.floor((area().height - 24) / (HEIGHT + GAP))));
+  function clearIdleSlotTimer() {
+    if (idleSlotTimer) { clearTimer(idleSlotTimer); idleSlotTimer = null; }
+  }
+  function releaseSurplusSlots(keepCount = 1) {
+    for (const slot of [...slots]) {
+      if (slots.size <= keepCount) break;
+      if (!slot.item) {
+        slots.delete(slot);
+        if (!slot.window.isDestroyed()) slot.window.destroy();
+      }
+    }
+  }
+  function scheduleIdleSlotRelease() {
+    clearIdleSlotTimer();
+    if (stopped || active.size > 0 || queue.length > 0 || slots.size === 0) return;
+    idleSlotTimer = setTimer(() => {
+      idleSlotTimer = null;
+      if (!stopped && active.size === 0 && queue.length === 0) releaseSurplusSlots(0);
+    }, 60000);
+    idleSlotTimer?.unref?.();
+  }
   function position() {
     const bounds = area(); let offset = 12;
     for (const item of active.values()) {
@@ -17,7 +38,11 @@ function createNotifications({ BrowserWindow, ipcMain, screen, onStatus, onOpen,
   function finish(item) {
     if (active.get(item.notice.id) !== item) return;
     clearTimer(item.timer); active.delete(item.notice.id); item.slot.item = null;
-    if (!item.slot.window.isDestroyed()) item.slot.window.hide(); position();
+    if (!item.slot.window.isDestroyed()) item.slot.window.hide();
+    position();
+    if (queue.length === 0) {
+      scheduleIdleSlotRelease();
+    }
   }
   function schedule(item) {
     clearTimer(item.timer); item.timer = setTimer(() => { finish(item); pump(); }, item.remaining); item.startedAt = now();
@@ -30,7 +55,7 @@ function createNotifications({ BrowserWindow, ipcMain, screen, onStatus, onOpen,
       frame: false, transparent: true, backgroundColor: '#00000000', show: false,
       resizable: false, movable: false, minimizable: false, maximizable: false,
       skipTaskbar: true, alwaysOnTop: true, autoHideMenuBar: true,
-      webPreferences: { preload: path.join(__dirname, 'notification-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
+      webPreferences: { preload: path.join(__dirname, 'notification-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: true } });
     const slot = { window, ready: false, item: null }; slots.add(slot);
     const fail = message => {
       const item = slot.item; slots.delete(slot);
@@ -101,8 +126,9 @@ function createNotifications({ BrowserWindow, ipcMain, screen, onStatus, onOpen,
     const item = active.get(id); if (item && (!attempt || item.notice.attempt === attempt)) finish(item); pump();
   }
   return {
-    warmup() { if (!stopped && !slots.size) { try { createSlot(); } catch {} } },
+    warmup() { clearIdleSlotTimer(); if (!stopped && !slots.size) { try { createSlot(); } catch {} } },
     notify(title, body, meta = {}) {
+      clearIdleSlotTimer();
       const notice = { id: meta.id || randomUUID(), attempt: meta.attempt || randomUUID(), title: String(title).slice(0, 80), body: String(body).slice(0, 1000), ruleId: meta.ruleId || null, kind: meta.kind === 'shutdown' ? 'shutdown' : 'notify', createdAt: meta.createdAt || now(), queuedAt: now(), endsAt: meta.endsAt || null };
       if (stopped) { report(notice, 'failed', 'Orvix is shutting down.'); return { status: 'failed', id: notice.id }; }
       if (active.has(notice.id) || queue.some(i => i.id === notice.id)) return { status: 'queued', id: notice.id };
@@ -111,7 +137,7 @@ function createNotifications({ BrowserWindow, ipcMain, screen, onStatus, onOpen,
     cancel,
     cancelShutdown() { for (const notice of [...queue, ...[...active.values()].map(i => i.notice)]) if (notice.kind === 'shutdown') cancel(notice.id); },
     stop() {
-      stopped = true; clearTimer(queueTimer); queue.length = 0;
+      stopped = true; clearIdleSlotTimer(); clearTimer(queueTimer); queue.length = 0;
       for (const item of [...active.values()]) finish(item);
       for (const slot of [...slots]) if (!slot.window.isDestroyed()) slot.window.destroy(); slots.clear();
     },

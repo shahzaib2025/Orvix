@@ -4,7 +4,7 @@ const {createTools}=require('../electron/agent/tools.cjs');
 const {createContextManager}=require('../electron/agent/context-manager.cjs');
 const {profileGuidance}=require('../electron/agent/design-profile.cjs');
 const {designExecutionInstructions}=require('../electron/agent/design-review.cjs');
-const ids={normal:'website_design',medium:'website_design_medium',max:'website_design_max'};
+const ids={normal:'website_design',medium:'website_design_medium',max:'website_design_max',app:'app_design_max'};
 
 test('subject-led hero instructions reach MAX through managed reads without changing other profile skills',()=>{
  const direct=skills.selectedSkill('website_design','max');
@@ -19,21 +19,34 @@ test('subject-led hero instructions reach MAX through managed reads without chan
  for(const profile of ['normal','medium'])assert.doesNotMatch(skills.selectedSkill('website_design',profile).instructions,/Give the hero a subject-led composition/);
  assert.deepEqual(skills.selectedSkills({designProfile:'none'}).filter(x=>x.designProfile||x.forDesignProfile),[]);
 });
-test('all design profiles share the two-brief layout-first method through direct and native reads',()=>{
+test('website MAX alone runs the automatic options competition (others join only when explicitly requested)',()=>{
  const guide=skills.selectedSkill('visual_composition','normal');
  assert.match(guide.instructions,/Layout first for a new whole website/);
- assert.match(guide.instructions,/two concise internal design briefs/);
+ assert.match(guide.instructions,/two structured internal options with the same section labels/);
  assert.match(guide.instructions,/document source in a logical reading order/);
  for(const profile of ['normal','medium','max']){
   const selected=skills.selectedSkill('website_design',profile);
   assert.match(selected.instructions,/layout-first procedure in visual_composition/);
   assert.match(selected.instructions,/storyboard before source construction/);
-  assert.match(designExecutionInstructions('Create a new website','Full access',profile),/set_design_brief.storyboard before source construction/);
-  assert.match(designExecutionInstructions('Create a new website','Full access',profile),/two short spatial options A and B and a selection reason/);
   const guidePath=skills.selectedSkills({native:true,designProfile:profile}).find(entry=>entry.id==='visual_composition').path;
   const native=skills.nativeSkill(guidePath,profile);
   assert.equal(native.contentHash,guide.contentHash);
  }
+ // Automatic competition: only website MAX gates a fresh build on options.
+ assert.match(designExecutionInstructions('Create a new website','Full access','max'),/design_brief.storyboard before source construction/);
+ assert.match(designExecutionInstructions('Create a new website','Full access','max'),/design name, design description, Hero, 2nd section/);
+ // Medium and Default build fresh sites directly without a competition.
+ for(const profile of ['normal','medium']){
+  assert.doesNotMatch(designExecutionInstructions('Create a new website','Full access',profile),/design name, design description, Hero, 2nd section/);
+ }
+ // Explicitly requested options engage the competition only under website MAX.
+ // The option tool is unreadable elsewhere, so other profiles stay direct.
+ for(const profile of ['normal','medium']){
+  const request='Create a new website with design options';
+  assert.doesNotMatch(designExecutionInstructions(request,'Full access',profile),/design name, design description, Hero, 2nd section/);
+ }
+ assert.match(designExecutionInstructions('Create a new website with design options','Full access','max'),/design name, design description, Hero, 2nd section/);
+ assert.match(designExecutionInstructions('Create a new website with design options','Full access','max'),/design_brief.storyboard before source construction/);
 });
 
 test('observable alternatives retain scope and comparison judges only the selected plan',()=>{
@@ -41,8 +54,8 @@ test('observable alternatives retain scope and comparison judges only the select
  const {renderComparisonInstructions,compactBrief}=require('../electron/agent/design-comparison.cjs');
  for(const prompt of [compositionEvidenceInstructions,renderComparisonInstructions])assert.match(prompt,/judge only the selected plan/);
  const guide=skills.selectedSkill('visual_composition','normal').instructions;
- assert.match(guide,/selected plan first/);assert.match(guide,/labeled A and B/);
- assert.match(guide,/not private reasoning transcripts/);assert.match(guide,/3,000-character storyboard limit/);
+ assert.match(guide,/records both structured options with the same section labels/);assert.match(guide,/label the unused option not for construction/);
+ assert.match(guide,/not private reasoning transcripts/);assert.match(guide,/12,000-character storyboard limit/);
  assert.doesNotMatch(guide,/Record only the selected direction/);
  const selected='Selected B: A full-width headline above the primary action; small artwork along the bottom edge.';
  assert.ok(compactBrief({storyboard:selected+'\n'+'x'.repeat(2000)+'\nAlternatives: A unused; B selected.'}).storyboard.startsWith(selected));
@@ -97,9 +110,9 @@ for(const [profile,id] of Object.entries(ids)){
 test('MAX motion contract is loaded through both managed routes, with scope and optional 3D preserved',async()=>{
  const max=skills.selectedSkill('website_design','max');
  assert.match(max.instructions,/at least nine meaningful content sections/);
- assert.match(max.instructions,/at least four distinct SVG story treatments/);
+ assert.match(max.instructions,/at least four distinct authored visual story treatments/);
  assert.match(max.instructions,/across the hero, early, middle and late page/);
- assert.match(max.instructions,/multiple subject-relevant SVG elements/);
+ assert.match(max.instructions,/multiple subject-relevant authored layers/);
  assert.match(max.instructions,/restrained seamless accent on a meaningful word or short phrase/);
  assert.match(max.instructions,/spatial relationship chosen for this subject/);
  assert.match(max.instructions,/artwork itself must change after entrance/);
@@ -131,7 +144,7 @@ test('MAX motion contract is loaded through both managed routes, with scope and 
  assert.equal(skills.nativeSkill(nativePath,'max').contentHash,max.contentHash);
  assert.ok(skills.completeNativeRead(max,max.instructions));
  for(const native of [false,true])assert.match(skills.skillCatalogPrompt({native,designProfile:'max'}),/3D is explicitly requested or the existing 3d-website option is selected/);
- for(const profile of ['normal','medium'])assert.doesNotMatch(skills.selectedSkill('website_design',profile).instructions,/at least nine meaningful content sections|one shared GSAP ticker|two substantial pinned storytelling scenes|connected visual story across four or five|at least four distinct SVG story treatments/);
+ for(const profile of ['normal','medium'])assert.doesNotMatch(skills.selectedSkill('website_design',profile).instructions,/at least nine meaningful content sections|one shared GSAP ticker|two substantial pinned storytelling scenes|connected visual story across four or five|at least four distinct authored visual story treatments/);
  const full=designExecutionInstructions('Create a full professional website','Full access','max');
  assert.match(full,/nine meaningful content sections/);assert.match(full,/GSAP \+ ScrollTrigger \+ Lenis/);assert.match(full,/Three\.js requires an explicit request/);
  assert.match(full,/selected skill owns the full-page depth and motion requirements/);
@@ -162,4 +175,27 @@ test('MAX implementation reference is on-demand, protected, and excluded from ot
  const native=skills.nativeSkill(skills.selectedSkills({native:true,designProfile:'max'}).find(s=>s.id===id).path,'max');
  assert.equal(native.contentHash,reference.contentHash);assert.ok(skills.completeNativeRead(native,reference.instructions));
  assert.match(skills.selectedSkill('lenis','max').instructions,/remove the exact named GSAP ticker callback.*before destroying/);
+});
+
+test('Medium carries the full frontend-design craft instead of a thin summary',()=>{
+ const text=skills.readSkill('website_design_medium').instructions;
+ for(const phrase of [
+  'design lead at a design studio known for giving every client a distinct visual identity',
+  "The subject's industry, subject matter, materials, and vernacular",
+  'a big number with a small label, supporting stats, and a gradient accent is the default treatment',
+  'Default to line lengths of less than 80 characters',
+  'Serif typefaces can have slightly longer line lengths; give serif body text slightly more line-height',
+  'Accenting just a single word or phrase in a headline',
+  'Before adding numbered markers, check the content really is a sequence',
+  'A single orchestrated moment — one page-load sequence or one reveal',
+  'hover transitions on every card',
+  'Use active voice as default',
+  "Errors don't apologize, and they are never vague about what happened",
+  '4–6 named hex values',
+  'ASCII wireframes to ideate and compare',
+  'say what you changed and why',
+  'be careful of structuring your CSS selector specificities',
+  'remove one accessory',
+  'responsive down to mobile, visible keyboard focus, reduced motion respected, visually accessible, harmonious color palettes',
+ ]) assert.ok(text.includes(phrase), phrase);
 });

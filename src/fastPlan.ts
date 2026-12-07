@@ -18,11 +18,19 @@ const toolsFor = (text:string):string[] => {
   if(/\blist\b.{0,25}\bcontents\b/i.test(text))return ['list_directory'];
   if(isWeatherRequest(text))return ["get_weather"];
   if(/clipboard|ক্লিপবোর্ড/i.test(text))return ["manage_clipboard"];
-  if(/textbook|\bbooks?\b|বই/i.test(text))return ["search_class10_textbook","read_class10_textbook_pages"];
+  if(/\b(?:update|updates|latest|recent|news|online|web|bangladesh|bd)\b|আপডেট|সর্বশেষ|অনলাইন|বাংলাদেশ/i.test(text) && !/\b(?:book|books|chapter|chapters|textbook|physics|chemistry|biology|mathematics|higher\s+mathematics|ict|class\s*(?:9|10|nine|ten))\b|বই|পাঠ্যবই|অধ্যায়|অধ্যায়|সূত্র|সমীকরণ|প্রশ্ন|উদাহরণ/i.test(text))return ["web_search","read_web_page"];
+  if(/textbook|\b(?:books?|nctb|physics|chemistry|biology|mathematics|higher\s+mathematics|ict|chapters?|class\s*(?:9|10|nine|ten))\b|বই|পাঠ্যবই|এনসিটিবি|অধ্যায়|অধ্যায়|সিলেবাস|কারিকুলাম|পদার্থবিজ্ঞান|রসায়ন|রসায়ন|জীববিজ্ঞান/i.test(text))return ["search_class10_textbook","read_class10_textbook_pages","web_search","read_web_page"];
   if(/\b(?:youtube|yt|tabs?|browser|navigate|website|web page)\b|ইউটিউব|ব্রাউজার|ট্যাব/i.test(text))return ["browser_act","browser_observe"];
   if(/\bwindows?\b|উইন্ডো/i.test(text))return ["manage_window"];
+  // Keep plan steps specific. A broad file-tool set lets one result satisfy a
+  // later read/search step that never ran.
+  if(/search_content|inside\s+(?:the|that|this)\s+file|within\s+(?:the|that|this)\s+file|ফাইলের\s+ভেতর/i.test(text))return ['search_content'];
+  if(/\bread\b/i.test(text)&&(/\b(?:file|config|notes|report|document)\b|[\w-]+\.[a-z0-9]{1,5}\b|\bread\s+it\b/i.test(text)))return ['read_file'];
+  if(/\b(?:find|locate)\b/i.test(text)&&(/\b(?:file|folder|report|notes|config)\b|[\w-]+\.[a-z0-9]{1,5}\b/i.test(text)))return ['search_files'];
+  if(/\b(?:list|show|check)\b.{0,35}\b(?:files?|folders?|desktop|directory|contents)\b|ডেস্কটপ|ফাইল|ফোল্ডার/i.test(text))return ['list_directory'];
+  if(/^(?:tell|say|report|give|show|explain|compare|answer|reply)\b/i.test(text.trim()))return [];
   if(/\b(?:files?|folders?|director(?:y|ies)|desktop)\b|\b[\w-]+\.[a-z0-9]{1,5}\b|ফাইল|ফোল্ডার|ডেস্কটপ/i.test(text))return ["list_directory","read_file","search_files","search_content","write_file"];
-  if(/\b(?:search|research|latest|letest|current|recent|news|price|pricing)\b|সার্চ|খুঁজ|গবেষণা|দাম/i.test(text))return ["web_search","read_web_page"];
+  if(/\b(?:search|research|latest|letest|current|recent|news|price|pricing|details|elaborate)\b|সার্চ|খুঁজ|গবেষণা|রিসার্চ|রিচার্স|বিস্তারিত|ডিটেইলস|দাম/i.test(text))return ["web_search","read_web_page"];
   return [];
 };
 
@@ -41,7 +49,7 @@ export function buildPlan(text:string):PlanPart[]|undefined {
   for(const part of parts){
     const specific=part.route=="local_fact"||part.route==="clarification"?[]:toolsFor(part.text);
     part.tools=specific.length?specific:(part.route==="action"||part.route==="lookup"?["*"]:[]);
-    if(part.route==='conversation'&&specific.includes('list_directory'))part.route='lookup';
+    if(part.route==='conversation'&&specific.length)part.route='lookup';
   }
   // A plan only matters when at least one part needs tools.
   return parts.some(p=>p.tools.length)?parts:undefined;
@@ -86,5 +94,5 @@ export function planSummary(parts:PlanPart[], receipts:PlanReceipt[]){
 
 export function planPrompt(parts:PlanPart[]){
   return "\nThis request has "+parts.length+" parts: "+parts.map(p=>`${p.index}) ${p.text}${p.tools.length?" [needs tools]":" [answer directly in the final report, no tools]"}`).join("; ")+
-    ". Work through parts one tool at a time. If one part is blocked, continue the independent parts, then report each part's outcome.";
+    ". You may batch independent read-only tools in parallel across parts. Share verified milestones concisely as parts complete rather than waiting silently, and if one part is blocked, continue independent parts before combining all outcomes.";
 }

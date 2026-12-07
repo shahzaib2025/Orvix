@@ -1,0 +1,134 @@
+/* Session Mention Autocomplete Menu - Premium Antigravity Design */
+.session-mention-menu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    width: 100%;
+    box-sizing: border-box;
+    background: #28292b;
+    border: 1px solid rgba(255, 255, 255, .08);
+    border-radius: 12px;
+    box-shadow: none;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    z-index: 1000;
+    padding: 5px;
+    animation: sessionMentionFadeIn .12s cubic-bezier(.16, 1, .3, 1);
+}
+
+@keyframes sessionMentionFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.session-mention-list {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    gap: 0px;
+    max-height: 250px;
+    scrollbar-color: rgba(255, 255, 255, .16) transparent;
+    scrollbar-width: thin;
+}
+
+.session-mention-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.session-mention-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+}
+
+.session-mention-item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 10px;
+    padding: 5px 5px;
+    border-radius: 8px;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    text-align: left;
+    transition: background .12s ease;
+    user-select: none;
+    box-sizing: border-box;
+    font: inherit;
+}
+
+.session-mention-item:hover,
+.session-mention-item:focus-visible,
+.session-mention-item.is-selected {
+  outline: 0;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.session-mention-icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: #929298;
+}
+
+.session-mention-item:hover .session-mention-icon,
+.session-mention-item.is-selected .session-mention-icon {
+  color: #eeece8;
+}
+
+.session-mention-title {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: #eeece8;
+  white-space: nowrap;
+}
+
+.session-mention-snippet {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: #88888e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: 2px;
+}
+
+.session-mention-icon.is-file {
+  color: #99c2ff;
+}
+
+.session-mention-kind {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #9ca3af;
+  font-size: 10px;
+  font-weight: 550;
+}
+
+.session-mention-item:hover .session-mention-snippet,
+.session-mention-item.is-selected .session-mention-snippet {
+  color: #a8a8af;
+}
+
+.session-mention-empty {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: #71717a;
+}

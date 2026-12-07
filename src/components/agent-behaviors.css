@@ -1,0 +1,50 @@
+.ab-simple-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ab-section-header-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ab-inline-switch-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.035);
+  flex-shrink: 0;
+}
+
+.ab-inline-switch-label {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: #e4e4e7;
+}
+
+.ab-ui-controls-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.ab-ui-controls-section h3 {
+  margin: 0;
+  font: 600 15.5px/1.3 Manrope, 'Segoe UI', sans-serif;
+  color: #f4f4f5;
+}
+
+.ab-ui-controls-section > .settings-section-heading p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: #9ca3af;
+}

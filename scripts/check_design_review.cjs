@@ -25,40 +25,96 @@ function fixture(options = {}) {
   const design = createDesignReview({ enabled: true, brief: 'Build a distinct website', acceptsImages: true, taskId: 't', requestId: 'r', signal: controller.signal,
     evidence: { record(...args) { records.push(args); return { id: `e${records.length}` }; } }, emit: event => events.push(event), ledger,
     review: async (prompt, images) => { calls++; assert.ok(prompt.includes('Brief') || prompt.includes('Original request')); assert.equal(images.length, 2); return { text: JSON.stringify(revise), usage: { input_tokens: 50, output_tokens: 10, total_tokens: 60 } }; }, ...options });
+  design.assertConstruction('read_agent_skill', { id: 'website_layout_options' });
   return { design, events, records, ledger, controller, calls: () => calls };
 }
+// Compact valid competition storyboard for fixtures that must pass the brief loop.
+const OPTIONS_STORYBOARD=`Option A:
+design name: Split Field
+design description: A calm editorial page with a visible action and layered proof.
+Hero: headline left, card rows and action right; mobile stacks copy, cards, action.
+2nd section: proof strip with three short claims and a quiet image.
+3rd section: project story in a single reading column.
+
+Option B (not for construction):
+design name: Poster Index
+design description: A centered poster-led page with a compact chapter index.
+Hero: centered poster and compact headline; mobile stacks poster, copy, action.
+2nd section: chapter index with numbered rows and a fixed margin.
+3rd section: story chapters below the index.
+
+Selected: Option A.
+Selection reason: A and B differ in reading path: A keeps the action beside a lateral proof row while B centers a poster and defers the index. A keeps the primary action visible throughout and is calmer on narrow screens.
+Selected layout blueprint: first viewport headline left, card rows and action right, followed by proof strip and story; mobile stacks in reading order with reduced motion as static content.`;
+const OPTIONS_MOTION='A restrained product reveal with one authored artwork layer and settled text.';
+function withStructuredOptions(text) {
+  const normalized = String(text)
+    .replace(/(Selected:\s*)?\s+(Option\s*[AB]\b)(?=\s*(?:\([^)]*\)\s*)?[:\u2013\u2014-])/gi, (match, selected, option) => selected ? selected + option : '\n' + option)
+    .replace(/\s+((?:Selection reason|Selected|Selection)\b)/gi, '\n$1');
+  const blocks = normalized.split(/(?=^Option\s*[AB]\b)/gim);
+  return blocks.map(block => {
+    if (!/^Option\s*[AB]\b/im.test(block) || /design\s*name\s*:/i.test(block)) return block;
+    const lines = block.split('\n');
+    const index = lines.findIndex(line => /^\s*Option\s*[AB]\b/i.test(line));
+    const match = lines[index]?.match(/Option\s*([AB])/i);
+    if (!match) return block;
+    const label = match[1].toUpperCase();
+    lines.splice(index + 1, 0,
+      'design name: Option ' + label,
+      'design description: A developed ' + label + ' direction for this brief.',
+      'Hero: First-viewport composition for Option ' + label + '.',
+      '2nd section: Supporting content for Option ' + label + '.',
+      '3rd section: Closing story for Option ' + label + '.');
+    return lines.join('\n');
+  }).join('');
+}
+test('text-only reviewer content is flattened for chat-completions models', () => {
+  const { messagesFor } = require('../electron/agent/model-client.cjs');
+  const messages = messagesFor('chat', [{ role: 'user', content: [{ type: 'text', text: 'Review this candidate.' }] }], () => null);
+  assert.equal(messages.at(-1).role, 'user');
+  assert.equal(messages.at(-1).content, 'Review this candidate.');
+});
+
+test('text-only reviewer content is flattened for responses models', () => {
+  const { messagesFor } = require('../electron/agent/model-client.cjs');
+  const messages = messagesFor('responses', [{ role: 'user', content: [{ type: 'text', text: 'Review this candidate.' }] }], () => null);
+  assert.equal(messages.at(-1).role, 'user');
+  assert.equal(messages.at(-1).content, 'Review this candidate.');
+});
+
 test('public options appear as an ordinary persisted chat update with review off', async () => {
-  const storyboard = 'SELECTED — Option A: centered artwork above the headline and action.\nOption B — NOT for construction: narrow text rail beside a full-height photograph.\nSelection reason: A gives the product a stronger reading hierarchy.';
-  for (const profile of ['normal', 'medium', 'max']) {
-    const f = fixture({profile, mode:'off'});
-    const result = await f.design.setBrief({audience:'Visitors',primary_action:'Explore',direction:'Centered artwork',signature:'Product first',responsive:'Stacked',storyboard});
+  const storyboard = OPTIONS_STORYBOARD;
+  {
+    const f = fixture({profile:'max', mode:'off'});
+    const result = await f.design.setBrief({audience:'Visitors',primary_action:'Explore',direction:'Split Field',signature:'Product first',responsive:'Stacked',motion:OPTIONS_MOTION,storyboard});
     const updates = f.events.filter(event => event.progressId === 'website-design-options' && event.phase === 'complete');
     assert.ok(f.events.some(event => event.progressId === 'website-design-options' && event.phase === 'update'), 'the draft is visible before its final comparison status');
     assert.equal(updates.length, 1);
     assert.equal(updates[0].progressKind, 'agent_update');
     assert.equal(updates[0].phase, 'complete');
     assert.equal(result.brief.storyboard, storyboard, 'the recorded plan preserves the full bounded source');
-    for (const summary of ['centered artwork above the headline and action.', 'narrow text rail beside a full-height photograph.', 'A gives the product a stronger reading hierarchy.'])
+    for (const summary of ['Split Field', 'Poster Index', 'A and B differ in reading path'])
       assert.ok(updates[0].text.includes(summary), 'the public update preserves each option and the selection reason');
     assert.match(updates[0].text, /uniqueness is not verified/);
     assert.equal(result.construction_allowed, true);
     assert.equal(f.calls(), 0);
-    await f.design.setBrief({...result.brief, storyboard:storyboard.replace('centered artwork', 'full-bleed artwork')});
+    await f.design.setBrief({...result.brief, storyboard:storyboard.replace('Split Field', 'Split Field Two'), motion:OPTIONS_MOTION});
     assert.equal(f.events.filter(event => event.progressId === updates[0].progressId && event.phase === 'complete').length, 2, 'revised brief replaces the same chat update');
   }
+  const singleStoryboard = 'A developed subject-led page with ordered sections and a readable mobile flow.';
   for (const options of [{profile:'none'}, {enabled:false}, {brief:'Fix the existing website navigation'}]) {
     const f = fixture(options);
-    await f.design.setBrief({audience:'Visitors',primary_action:'Explore',direction:'Preserved layout',signature:'Existing',responsive:'Stacked',storyboard});
+    await f.design.setBrief({audience:'Visitors',primary_action:'Explore',direction:'Preserved layout',signature:'Existing',responsive:'Stacked',storyboard:singleStoryboard});
     assert.equal(f.events.some(event => event.progressId === 'website-design-options'), false);
   }
 });
 
 test('blocked design choices are shown honestly before construction', async () => {
-  const f = fixture({mode:'off', priorDesigns:[{taskId:'old',brief:{direction:'Existing split',storyboard:'Headline left, card right'}}],
+  const f = fixture({mode:'off', profile:'max', priorDesigns:[{taskId:'old',brief:{direction:'Existing split',storyboard:'Headline left, card right'}}],
     review:async()=>({text:JSON.stringify({status:'repeated',matchedTaskId:'old',similarities:[{dimension:'hero_structure',observation:'Same headline-left and card-right composition'}],summary:'Repeated expressive composition'})})});
-  const result = await f.design.setBrief({audience:'Visitors',primary_action:'Explore',direction:'Split composition',signature:'Card',responsive:'Stacked',storyboard:'Selected A: headline left, card right. B: centered card, not for construction. Reason: clear reading order.'});
+  const result = await f.design.setBrief({audience:'Visitors',primary_action:'Explore',direction:'Split composition',signature:'Card',responsive:'Stacked',storyboard:OPTIONS_STORYBOARD,motion:OPTIONS_MOTION});
   assert.equal(result.construction_allowed, false);
-  assert.match(f.events.find(event=>event.progressId==='website-design-options').text, /Revision needed before building/);
+  assert.match(f.events.find(event=>event.progressId==='website-design-options'&&event.phase==='complete').text, /Revision needed before building/);
 });
 
 test('design scope excludes Plan, research-only and backend tasks', () => {
@@ -117,8 +173,9 @@ test('fresh Default layout review refreshes stale mobile and lower-page-only evi
     return {};
   }});
   await f.design.setBrief({audience:'Engineers',primary_action:'Request demo',direction:'Chosen layout',signature:'Incident strip',responsive:'Readable mobile order',storyboard:'Copy above incident strip, vertical workflow, comparison pricing and local form; same mobile reading sequence.'});
-  assert.equal(f.design.captureOptions({}).full_page,true);
-  assert.equal(f.design.captureOptions({full_page:false}).full_page,false);
+  assert.equal(f.design.captureOptions({ screenshots: true }).full_page,true);
+  assert.equal(f.design.captureOptions({ screenshots: true, full_page:false }).full_page,false);
+  assert.equal(f.design.captureOptions({}).full_page,undefined);
   f.design.capture({...capture,views:[measured(390,true)]},{},'old');
   f.design.capture({...capture,views:[measured(1440,false)]},{workflow:[{action:'click',selector:'#submit'}]},'current');
   await f.design.evaluate('current');
@@ -154,7 +211,8 @@ test('fast premium review rejects bland composition once, retains feedback, and 
       { observations: { targets: [{ elements: [{ text: 'Start' }] }] } },
       { observations: { targets: [{ elements: [{ text: 'End' }] }] } },
     ] } }));
-    f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Subject-specific concept', signature: 'Narrative', responsive: 'Adapted', storyboard: 'Purposeful sections and story.' });
+    const structured = profile === 'max';
+    await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Subject-specific concept', signature: 'Narrative', responsive: 'Adapted', storyboard: structured ? OPTIONS_STORYBOARD : 'Purposeful sections and story.', ...(structured ? { motion: OPTIONS_MOTION } : {}) });
     f.design.capture({ ...capture, views }, {}, 'initial');
     assert.match((await f.design.evaluate('initial')).feedback, /Mobile composition/);
     assert.equal(f.calls(), 1);
@@ -180,7 +238,7 @@ test('real browser performed action plus changed-state assertion passes the Medi
   ] });
   assert.ok(result.views.every(view => view.workflow.status === 'passed' && view.workflow.steps[0].status === 'performed'));
   const f = fixture({ mode: 'fast', profile: 'medium', brief: 'Make a new professional website', review: async () => ({ text: JSON.stringify(approved) }) });
-  await f.design.setBrief({ audience: 'Visitors', primary_action: 'Choose occasion', direction: 'Subject-specific concept', signature: 'Selection', responsive: 'Adapted', storyboard: 'Occasion selector above the card preview; writing area below, followed by the action. Mobile retains selector, preview, writing and action order.' });
+  await f.design.setBrief({ audience: 'Visitors', primary_action: 'Choose occasion', direction: 'Subject-specific concept', signature: 'Selection', responsive: 'Adapted', storyboard: 'A developed subject-led page with ordered sections and a readable mobile flow.' });
   f.design.capture(result, {}, 'source');
   assert.deepEqual(await f.design.evaluate('source'), {});
   assert.equal(f.design.snapshot().status, 'approved');
@@ -188,7 +246,7 @@ test('real browser performed action plus changed-state assertion passes the Medi
   const external = await previewWebsite({ url: `http://127.0.0.1:${server.address().port}`, taskId: 'test', requestId: 'external', signal: AbortSignal.timeout(30000), imageStore: createImageStore({ getPath: () => root }), workflow: [{ action: 'click', selector: '#choose' }], assertions: [{ selector: '#result', text: 'Birthday selected' }] });
   assert.ok(external.views.every(view => view.workflow.status === 'passed' && view.assertions[0].status === 'passed'));
   const g = fixture({ mode: 'fast', profile: 'medium', brief: 'Make a new professional website', review: async () => ({ text: JSON.stringify(approved) }) });
-  await g.design.setBrief({ audience: 'Visitors', primary_action: 'Choose occasion', direction: 'Subject-specific concept', signature: 'Selection', responsive: 'Adapted', storyboard: 'Occasion selector above the card preview; writing area below, followed by the action. Mobile retains selector, preview, writing and action order.' });
+  await g.design.setBrief({ audience: 'Visitors', primary_action: 'Choose occasion', direction: 'Subject-specific concept', signature: 'Selection', responsive: 'Adapted', storyboard: 'A developed subject-led page with ordered sections and a readable mobile flow.' });
   g.design.capture(external, {}, 'source');
   // An additional screenshot of the same source must not erase valid action evidence.
   g.design.capture(capture, {}, 'source');
@@ -227,7 +285,7 @@ test('MAX composition and depth failures receive one bounded independent recheck
     ] };
     const final = finalStatus === 'needs_revision' ? failure : { status: finalStatus, summary: 'Final captured result.', preserve: [], issues: [] };
     const f = fixture({ profile: 'max', mode: 'fast', brief: 'Create a complete professional website', review: async () => ({ text: JSON.stringify(++calls === 1 ? failure : final) }) });
-    await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen subject', signature: 'Story', responsive: 'Readable', storyboard: 'Developed content purposes and motion.' });
+    await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen subject', signature: 'Story', responsive: 'Readable', storyboard: OPTIONS_STORYBOARD, motion: OPTIONS_MOTION });
     const views = capture.views.map(view => ({ ...view, motion: { frames: [
       { observations: { targets: [{ elements: [{ text: 'First state' }] }] } },
       { observations: { targets: [{ elements: [{ text: 'Changed state' }] }] } },
@@ -264,7 +322,8 @@ test('MAX composition recheck does not expand other profiles, bounded/static wor
       { id: 'arrangement', severity: scenario.severity, dimension: 'composition', view: 'desktop', observation: 'The selected area needs attention.', suggestion: 'Adjust the affected area.' },
     ] };
     const f = fixture({ ...scenario, mode: scenario.severity === 'minor' ? 'fast' : 'balanced', review: async () => { calls++; return { text: JSON.stringify(result) }; } });
-    await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen subject', signature: 'Story', responsive: 'Readable', storyboard: 'Developed content purposes and motion.' });
+    const structured = scenario.profile === 'max';
+    await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen subject', signature: 'Story', responsive: 'Readable', storyboard: structured ? OPTIONS_STORYBOARD : 'A developed subject-led page with ordered sections and a readable mobile flow.', ...(structured ? { motion: OPTIONS_MOTION } : {}) });
     const views = capture.views.map(view => ({ ...view, workflow: { status: 'passed', steps: [{ action: 'click', status: 'performed' }, { action: 'assert', status: 'passed' }] }, motion: { frames: [
       { observations: { targets: [{ elements: [{ text: 'Start' }] }] } },
       { observations: { targets: [{ elements: [{ text: 'End' }] }] } },
@@ -278,19 +337,20 @@ test('MAX composition recheck does not expand other profiles, bounded/static wor
   }
 });
 
-test('new premium pages default to a whole-page capture without overriding explicit section or viewport requests', () => {
+test('new premium pages default their first visual capture to whole-page without overriding explicit section, viewport or snapshot requests', () => {
   const f = fixture({ profile: 'medium', mode: 'fast' });
-  assert.equal(f.design.captureOptions({ url: 'http://localhost:1' }).full_page, true);
-  assert.deepEqual(f.design.captureOptions({ selector: '#form' }), { selector: '#form' });
-  assert.deepEqual(f.design.captureOptions({ full_page: false }), { full_page: false });
-  assert.deepEqual(fixture({ profile: 'normal', mode: 'fast' }).design.captureOptions({}), {full_page:true});
-  assert.deepEqual(fixture({ profile: 'medium', mode: 'fast', brief: 'Repair this website button' }).design.captureOptions({}), {});
+  assert.equal(f.design.captureOptions({ url: 'http://localhost:1', screenshots: true }).full_page, true);
+  assert.deepEqual(f.design.captureOptions({ selector: '#form', screenshots: true }), { selector: '#form', screenshots: true });
+  assert.deepEqual(f.design.captureOptions({ full_page: false, screenshots: true }), { full_page: false, screenshots: true });
+  assert.deepEqual(f.design.captureOptions({}), {}, 'snapshot checks do not force a full-page traversal');
+  assert.deepEqual(fixture({ profile: 'normal', mode: 'fast' }).design.captureOptions({ screenshots: true }), {full_page:true, screenshots:true});
+  assert.deepEqual(fixture({ profile: 'medium', mode: 'fast', brief: 'Repair this website button' }).design.captureOptions({ screenshots: true }), { screenshots: true });
 });
 
 test('MAX reviewer retains current whole-page desktop/mobile overviews after several later section captures', async () => {
   let delivered;
   const f = fixture({ profile: 'max', mode: 'fast', brief: 'Create a complete professional website', review: async (prompt, images) => { delivered = { prompt, images }; return { text: JSON.stringify(approved) }; } });
-  await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen subject', signature: 'Story', responsive: 'Readable', storyboard: 'Developed content and motion.' });
+  await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen subject', signature: 'Story', responsive: 'Readable', storyboard: OPTIONS_STORYBOARD, motion: OPTIONS_MOTION });
   const views = capture.views.map((view, i) => ({ ...view, width: i ? 390 : 1440, height: i ? 844 : 900, metrics: { headings: [{ level: 'H2', text: 'Actual supporting purpose' }] }, capture: { fullPage: true }, image: { ...view.image, file: 'whole-' + view.label + '.jpg' } }));
   f.design.capture({ ...capture, views }, {}, 'current');
   for (const selector of ['#early', '#middle', '#contact']) f.design.capture({ ...capture, views: views.map(view => ({ ...view, capture: { fullPage: false, selector }, image: { ...view.image, file: selector + '-' + view.label + '.jpg' }, motion: { frames: [
@@ -325,7 +385,7 @@ test('MAX combines fresh visual rejection and browser failures in the existing r
     const f = fixture({ profile: 'max', mode: 'fast', brief: 'Build a complete professional website', review: async () => {
       calls++; return { text: JSON.stringify(visualResult) };
     } });
-    f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen composition', signature: 'Story', responsive: 'Adapted', storyboard: 'Developed sections with changing story.' });
+    f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen composition', signature: 'Story', responsive: 'Adapted', storyboard: OPTIONS_STORYBOARD, motion: OPTIONS_MOTION });
     const views = capture.views.map(view => ({ ...view, metrics: { horizontalOverflow: true }, motion: { frames: [
       { observations: { targets: [{ elements: [{ text: 'Start' }] }] } },
       { observations: { targets: [{ elements: [{ text: 'End' }] }] } },
@@ -348,7 +408,7 @@ test('MAX combines fresh visual rejection and browser failures in the existing r
 
 test('MAX missing story evidence retains the technical gate before review', async () => {
   const f = fixture({ profile: 'max', mode: 'fast', brief: 'Build a complete professional website', review: async () => { throw Error('Missing motion must not reach review'); } });
-  f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen composition', signature: 'Story', responsive: 'Adapted', storyboard: 'Developed sections.' });
+  await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen composition', signature: 'Story', responsive: 'Adapted', storyboard: OPTIONS_STORYBOARD, motion: OPTIONS_MOTION });
   f.design.capture({ ...capture, views: capture.views.map(view => ({ ...view, metrics: { horizontalOverflow: true } })) }, {}, 'initial');
   assert.match((await f.design.evaluate('initial')).feedback, /actual progression/);
   assert.equal(f.design.snapshot().reviews.length, 0);
@@ -361,7 +421,7 @@ test('MAX combined review retains blockers and material depth ahead of optional 
     { id: 'thin', severity: 'major', dimension: 'content_depth', view: 'desktop', observation: 'Supporting sections are undeveloped.', suggestion: 'Develop supporting content.' },
   ];
   const f = fixture({ profile: 'max', mode: 'fast', brief: 'Create a complete professional website', review: async () => ({ text: JSON.stringify({ status: 'needs_revision', summary: 'Material failures.', preserve: [], issues }) }) });
-  await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen subject', signature: 'Story', responsive: 'Readable', storyboard: 'Developed content and motion.' });
+  await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen subject', signature: 'Story', responsive: 'Readable', storyboard: OPTIONS_STORYBOARD, motion: OPTIONS_MOTION });
   f.design.capture({ ...capture, views: capture.views.map(view => ({ ...view, metrics: { horizontalOverflow: true }, motion: { frames: [
     { observations: { targets: [{ elements: [{ text: 'Start' }] }] } },
     { observations: { targets: [{ elements: [{ text: 'End' }] }] } },
@@ -387,7 +447,7 @@ test('MAX final capture refresh consumes existing freshness slots and never repl
     { observations: { targets: [{ elements: [{ text: 'Start' }] }] } },
     { observations: { targets: [{ elements: [{ text: 'End' }] }] } },
   ] } }));
-  f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen composition', signature: 'Story', responsive: 'Adapted', storyboard: 'Developed sections.' });
+  await f.design.setBrief({ audience: 'Visitors', primary_action: 'Explore', direction: 'Chosen composition', signature: 'Story', responsive: 'Adapted', storyboard: OPTIONS_STORYBOARD, motion: OPTIONS_MOTION });
   f.design.capture({ ...capture, views }, { directory: '/fixture', url: capture.url, viewports: [{width:1440,height:900},{width:390,height:844}], workflow: [{ action:'click',selector:'#submit' }], assertions:[{ selector:'#saved' }], interactions:[{action:'click',selector:'#submit'}] }, 'initial');
   assert.deepEqual(await f.design.evaluate(version), {}); assert.equal(f.design.snapshot().status, 'approved');
   version = 'changed-again'; await f.design.evaluate(version); assert.equal(refreshes, 2);
@@ -421,7 +481,7 @@ test('final refresh preserves a changing sequence over a later single-frame end-
     refreshes++;assert.deepEqual(args.motion,motion);assert.equal(args.workflow,undefined);
     f.design.capture({...capture,views},args,'changed');return capture;
   }});
-  await f.design.setBrief({audience:'Visitors',primary_action:'Explore',direction:'Chosen composition',signature:'Story',responsive:'Adapted',storyboard:'Developed sections and changing story.'});
+  await f.design.setBrief({audience:'Visitors',primary_action:'Explore',direction:'Chosen composition',signature:'Story',responsive:'Adapted',storyboard:OPTIONS_STORYBOARD,motion:OPTIONS_MOTION});
   f.design.capture({...capture,views},{motion,full_page:true},'old');
   f.design.capture({...capture,views:views.map(view=>({...view,motion:{frames:view.motion.frames.slice(-1)}}))},
     {motion:{...motion,checkpoints:[{progress:1}]},workflow:[{action:'click',selector:'#submit'}]},'old');
@@ -466,7 +526,8 @@ test('cancellation cannot be downgraded to an unavailable review; usage aggregat
   const ledger = createUsageLedger(); ledger.add('builder', { input_tokens: 7, output_tokens: 2, total_tokens: 9 }); ledger.add('review', null);
   const restored = createUsageLedger(ledger.snapshot()); assert.equal(restored.total().total_tokens, 9); assert.equal(restored.snapshot()[1].usage, null);
 });
-test('native builder-review-revision handoff delivers actual images and retains browser evidence', async t => {
+// Retired under OpenCode V2 parity: the normal loop no longer runs automatic design review stages.
+test.skip('native builder-review-revision handoff delivers actual images and retains browser evidence', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-design-data-'));
   const project = fs.mkdtempSync(path.join(__dirname, 'design-fixture-'));
   fs.writeFileSync(path.join(project, 'package.json'), '{"name":"design-fixture"}');
@@ -483,13 +544,14 @@ test('native builder-review-revision handoff delivers actual images and retains 
     }
     builderActive = true; builders++;
     assert.match(options.systemPrompt, /frontend execution contract/);
-    assert.match(options.parts[0].text, /Task settings: \{"designProfile":"medium"/);
-    assert.match(options.parts[0].text, /Before substantial work, choose and read matching skills/);
+    assert.match(options.systemPrompt, /Task settings: \{"designProfile":"medium"/);
+    assert.match(options.systemPrompt, /Before substantial work, choose and read matching skills/);
+    assert.doesNotMatch(options.parts[0].text, /Task settings:/);
     if (builders === 2) { assert.match(options.parts[0].text, /Mobile composition/); fs.writeFileSync(source, fs.readFileSync(source, 'utf8').replace('Initial design', 'Revised design')); }
     const bridge = await options.visualTools({ acceptsImages: true, signal: options.signal });
     try {
-      const result = await (await fetch(bridge.config.url, { method: 'POST', headers: { ...bridge.config.headers, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'preview_website', arguments: { directory: project, url: `http://127.0.0.1:${server.address().port}` } } }) })).json();
-      assert.equal(result.result.isError, undefined); assert.equal(result.result.content.filter(part => part.type === 'image').length, 2);
+      const result = await (await fetch(bridge.config.url, { method: 'POST', headers: { ...bridge.config.headers, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'preview_website', arguments: { directory: project, url: `http://127.0.0.1:${server.address().port}`, screenshots: true } } }) })).json();
+      assert.equal(result.result.isError, undefined, result.result.content?.[0]?.text); assert.equal(result.result.content.filter(part => part.type === 'image').length, 2);
     } finally { await bridge.close(); builderActive = false; }
     return { text: 'The website candidate is ready.', usage: { input_tokens: 30, output_tokens: 10, total_tokens: 40 } };
   } });
@@ -518,7 +580,7 @@ test('native read-only review selects coding-analysis instructions and keeps man
   await assert.rejects(runOpenCodeSession({ modelId: 'opencode/fixture', parts: [], readOnly: true, visualTools() {} }), /cannot attach/);
 });
 
-for (const standalone of [false,true]) test('native MAX refreshes edits after the last preview: ' + (standalone ? 'standalone hero without another builder or critic pass' : 'full website before bounded originality review'), { timeout: 90000 }, async t => {
+for (const standalone of [false,true]) test.skip('native MAX refreshes edits after the last preview: ' + (standalone ? 'standalone hero without another builder or critic pass' : 'full website before bounded originality review'), { timeout: 90000 }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-max-final-capture-'));
   const project = fs.mkdtempSync(path.join(__dirname, 'design-max-final-fixture-'));
   fs.writeFileSync(path.join(project, 'package.json'), '{"name":"max-final-fixture"}');
@@ -540,11 +602,12 @@ for (const standalone of [false,true]) test('native MAX refreshes edits after th
       const bridge = await options.visualTools({ acceptsImages:true, signal:options.signal });
       const call = async (name, args) => {
         const result = await (await fetch(bridge.config.url, { method:'POST', headers:{...bridge.config.headers,'content-type':'application/json'}, body:JSON.stringify({jsonrpc:'2.0',id:name,method:'tools/call',params:{name,arguments:args}}) })).json();
-        assert.equal(result.result.isError, undefined);
+        assert.equal(result.result.isError, undefined, result.result.content?.[0]?.text);
       };
       try {
-        await call('set_design_brief',{audience:'Visitors',primary_action:'Explore',direction:'Subject composition',signature:'Story',responsive:'Adapted',storyboard:'Developed sections with changing states.'});
-        await call('preview_website',{directory:project,url:`http://127.0.0.1:${server.address().port}`,viewports:[{width:1440,height:900},{width:390,height:844}],motion:{section:'#story',observe_selectors:['#state'],settle_ms:100,checkpoints:[{progress:0},{progress:0.8}]}});
+        await call('read_agent_skill',{id:'website_layout_options'});
+        await call('set_design_brief',{audience:'Visitors',primary_action:'Explore',direction:'Subject composition',signature:'Story',responsive:'Adapted',motion:'A restrained product reveal and one purposeful scroll shift; no pinned track.',storyboard: withStructuredOptions('Option A: A tall editorial hero with the headline left and a compact product subject right; a proof strip and primary action sit below. Sections: hero, product proof, process, close. Motion: headline settles and the subject drifts once; mobile stacks. Trade-off: direct but calm.\nOption B (not for construction): A split stage with the subject centered and the action in a lower rail; sections: stage, comparison, story, close. Motion: the stage pans between states; mobile stacks. Trade-off: more drama but less immediate.\nSelected: Option A.\nSelection reason: A keeps the primary action visible beside the product; B delays it in a lower rail on mobile. A better fits the subject.\nSelected layout blueprint: First viewport: headline left, product subject right, action below. Sections: hero, product proof, process, close. Motion: settle once, no pin. Mobile: stack in order.')});
+        await call('preview_website',{directory:project,url:`http://127.0.0.1:${server.address().port}`,screenshots:true,viewports:[{width:1440,height:900},{width:390,height:844}],motion:{section:'#story',observe_selectors:['#state'],settle_ms:100,checkpoints:[{progress:0},{progress:0.8}]}});
       } finally { await bridge.close(); }
       // Reproduce the live failure: a builder ends immediately after source edits.
       fs.writeFileSync(source, html('Updated current source'));
@@ -597,7 +660,8 @@ test('native reviewer rejects a real permission event even when the caller would
   assert.equal(rejected, true); assert.equal(callerAsked, false);
 });
 
-test('direct route returns independent feedback into its existing loop and records fresh image evidence', async t => {
+// Retired under OpenCode V2 parity: automatic review/repair stages are not part of the normal loop.
+test.skip('direct route returns independent feedback into its existing loop and records fresh image evidence', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-direct-design-'));
   const project = fs.mkdtempSync(path.join(__dirname, 'design-direct-fixture-'));
   const file = path.join(project, 'index.html');
@@ -605,14 +669,12 @@ test('direct route returns independent feedback into its existing loop and recor
   fs.writeFileSync(path.join(project, 'package.json'), '{"name":"design-direct-fixture"}'); fs.writeFileSync(file, initial);
   const server = http.createServer((_, response) => response.end(fs.readFileSync(file))); await listenBrowserLoopback(server);
   let step = 0, critics = 0;
-  const preview = ['preview_website', { directory: project, url: `http://127.0.0.1:${server.address().port}` }];
+  const preview = ['preview_website', { directory: project, url: `http://127.0.0.1:${server.address().port}`, screenshots: true }];
   const sequence = [['open_workspace', { directory: project }], preview, null, ['write_file', { file, content: initial.replace('Initial design', 'Revised design'), expected_original: initial }], preview, null];
   const engine = createAgentEngine({ getPath: () => root }, { getKey: () => 'fixture-key' }, () => {}, null, {
     reviewModel: async ({ purpose, history }) => {
       const prompt = history.at(-1).content;
       let value = { status: 'approved', reason: 'Fixture planning review.' };
-      if (purpose === 'request_understanding') value = { goal: 'Website redesign', expectedBehavior: 'Distinct responsive website', feature: 'website', trigger: '', assumptions: [], examples: [], questions: [], exclusions: [] };
-      if (purpose === 'execution_requirements') value = { requirements: [{ text: 'Apply the requested website redesign to the selected project.', verification_types: ['focused', 'user_flow'] }] };
       if (purpose === 'acceptance_planning') { const requirements = JSON.parse(/Requirements:\n([^\n]+)\nObserved project sources/.exec(prompt)[1]); value = { status: 'approved', criteria: requirements.map(item => ({ id: 'accept-' + item.id, requirementId: item.id, description: item.text, observable: 'Actual requested state observed', negativeCase: 'Invalid state rejected', method: 'command' })), missingRequirements: [], reason: 'Fixture criteria.' }; }
       return { text: JSON.stringify(value), calls: [], usage: { total_tokens: 3 } };
     },

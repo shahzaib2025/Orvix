@@ -21,7 +21,8 @@ const providers = [
   { id: 'slack', name: 'Slack', names: /\bslack\b/i, url: 'https://slack.com/api/auth.test', method: 'POST', jsonOk: true },
   { id: 'opencode', name: 'OpenCode Zen', names: /\b(?:opencode|zen)\b/i },
 ];
-const keyWords = /\b(?:api\s*key|key|token|credential|free\s+models?)\b/i;
+// A model-catalog question ("check Groq free models") is not a credential check.
+const keyWords = /\b(?:api\s*key|key|token|credential)\b/i;
 const recognizable = /\b(?:oc_sk_|rqsty-sk-|sk-[A-Za-z0-9_-]{40,}|sk-ant-|sk-or-v1-|sk-proj-|gsk_|csk-|AIza|ghp_|github_pat_|gho_|ghu_|ghs_|ghr_|glpat-|hf_|xoxb-|xoxp-)[A-Za-z0-9._-]{16,}\b/i;
 const candidate = /(?<![A-Za-z0-9._-])[A-Za-z0-9][A-Za-z0-9._-]{23,}(?![A-Za-z0-9._-])/g;
 const requestyKey = /\brqsty-sk-[A-Za-z0-9+/=_-]{16,}/i;
@@ -77,7 +78,7 @@ function requestedKeyCheck(message) {
     else if (supplied.startsWith('oc_sk_')) provider = providers.find(item => item.id === 'opencode');
     else if (supplied.startsWith('sk-ant-')) provider = providers.find(item => item.id === 'anthropic');
     else if (supplied.startsWith('sk-or-v1-')) provider = providers.find(item => item.id === 'openrouter');
-    else if (supplied.startsWith('sk-proj-')) provider = providers.find(item => item.id === 'openai');
+    else if (supplied.startsWith('sk-proj-') || /^sk-(?!ant-|or-v1-)/i.test(supplied)) provider = providers.find(item => item.id === 'openai');
     else if (supplied.startsWith('gsk_')) provider = providers.find(item => item.id === 'groq');
     else if (supplied.startsWith('csk-')) provider = providers.find(item => item.id === 'cerebras');
     else if (supplied.startsWith('AIza')) provider = providers.find(item => item.id === 'gemini');
@@ -99,7 +100,7 @@ async function checkApiKey(request, configuredKeys, signal, onProgress) {
   if (!key) return `Provide the ${provider.name} API key to check. I will not save it in task history.`;
   if (key.length > 512 || /[^\x21-\x7e]/.test(key)) return 'The key format is invalid.';
   const prefixOwner = key.startsWith('oc_sk_') ? 'opencode' : key.startsWith('sk-ant-') ? 'anthropic'
-    : key.startsWith('sk-or-v1-') ? 'openrouter' : key.startsWith('sk-proj-') ? 'openai'
+    : key.startsWith('sk-or-v1-') ? 'openrouter' : key.startsWith('sk-proj-') || /^sk-(?!ant-|or-v1-)/i.test(key) ? 'openai'
     : key.startsWith('gsk_') ? 'groq' : key.startsWith('csk-') ? 'cerebras'
     : key.startsWith('AIza') ? 'gemini'
     : /^(?:ghp_|github_pat_|gho_|ghu_|ghs_|ghr_)/.test(key) ? 'github'
@@ -140,4 +141,44 @@ async function checkApiKey(request, configuredKeys, signal, onProgress) {
   }
 }
 
-module.exports = { requestedKeyCheck, checkApiKey, redactApiKeys };
+const saveableTiers = {
+  gemini: 'google', groq: 'groq', cerebras: 'cerebras', nara: 'nara',
+  routeway: 'routeway', requesty: 'requesty', inception: 'inception', kilo: 'kilo',
+};
+
+// A pasted key that passed (or could not be disproved by) the access check is
+// added to the provider's key storage so the Agent can actually use it.
+// Rejected, mismatched, and transport-failed keys are never saved.
+function saveCheckedKey(request, text, credentials) {
+  if (!request?.supplied || !request.provider || !credentials) return null;
+  const tier = request.provider.id === 'opencode' ? request.opencodeTier : saveableTiers[request.provider.id];
+  if (!tier) return null;
+  if (/key format is invalid|prefix and named provider do not match|request timed out|network request failed|provider returned HTTP 5\d\d/i.test(text)) return null;
+  const verified = /\bkey accepted\b|At least one model accepted the key/i.test(text);
+  if (!verified && /\b(?:key rejected|access denied|not accepted|no model accepted)\b/i.test(text)) return null;
+  try {
+    if (['zen', 'go', 'kilo'].includes(tier)) {
+      if (typeof credentials.setKey !== 'function') return null;
+      credentials.setKey(tier, request.supplied);
+    } else {
+      if (typeof credentials.changeApiKey !== 'function') return null;
+      credentials.changeApiKey(tier, { operation: 'add', key: request.supplied, label: 'Pasted in chat' });
+    }
+    return { tier, saved: true, already: false, verified };
+  } catch (error) {
+    if (/already added/i.test(String(error?.message ?? ''))) return { tier, saved: true, already: true, verified };
+    return { tier, saved: false, already: false, verified, error: String(error?.message ?? 'Unknown save error.').slice(0, 160) };
+  }
+}
+
+function savedKeyNote(result, providerName) {
+  if (!result) return '';
+  if (!result.saved) return `\n\nThe key could not be saved: ${result.error}`;
+  const state = result.already ? 'already saved' : 'saved';
+  const verification = result.verified
+    ? 'The access check passed.'
+    : 'The access check could not verify generation; the first real request will test it.';
+  return `\n\nKey ${state} for ${providerName} as "Pasted in chat". It is stored in provider key storage, not the chat history. ${providerName} models can now use it. ${verification}`;
+}
+
+module.exports = { requestedKeyCheck, checkApiKey, redactApiKeys, saveCheckedKey, savedKeyNote };

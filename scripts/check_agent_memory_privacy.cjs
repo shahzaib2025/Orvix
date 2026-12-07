@@ -10,7 +10,7 @@ const { rejectCredentialAccess } = require('../electron/agent/tools.cjs');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-memory-privacy-'));
-  t.after(() => { assert.equal(path.dirname(root), os.tmpdir()); fs.rmSync(root, { recursive: true, force: true }); });
+  t.after(() => { assert.equal(path.dirname(root), os.tmpdir()); try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch (error) { if (error.code !== 'ENOENT') console.warn('Memory privacy fixture cleanup deferred:', error.message); } });
   return { root, app: { getPath: () => root } };
 }
 
@@ -28,6 +28,7 @@ test('deleted history cannot return after restart or a stale renderer save; lega
   assert.equal(restored.isDeleted('first'),true);
   const records = fs.readdirSync(path.join(root,'agent-task-records')).filter(file=>/^[a-f0-9]{64}\.json$/.test(file));
   assert.ok(records.every(file=>!fs.readFileSync(path.join(root,'agent-task-records',file),'utf8').includes('private first chat')));
+  store.close(); restored.close();
 });
 
 test('memory cleanup failure is surfaced instead of pretending records were removed', t => {

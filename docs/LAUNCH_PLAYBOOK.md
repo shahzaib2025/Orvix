@@ -22,7 +22,7 @@ Orvix is an open-source, desktop-first AI workspace (Electron + React 19 + TypeS
 
 1. Unlimited Free Model Pool: Rather than binding to a single desktop user account token that gets blocked, Orvix orchestrates isolated headless runtimes. It load-balances requests across community models (DeepSeek V4.1 Flash, Space Bunny, Big Pickle, Nemotron) with zero daily quota cutoffs and no account lockouts.
 
-2. Multi-Engine Fallback: If any node rates limit, it fails over in sub-50ms across Antigravity I/O (Gemini 3.8 Flash & Pro with thinking depth), Kilo Gateway, and BYOK rotation (Groq, Cerebras, Google Cloud).
+2. Multi-Engine Fallback: If any node hits a rate limit, it fails over in sub-50ms across OpenCode, Kilo Gateway, and BYOK rotation (Groq, Cerebras, Google Cloud).
 
 3. Deep Agentic Safety:
    - Atomic 16-file patch batching (`apply_patch_batch`) with SHA-256 validation and instant rollback.
@@ -72,7 +72,7 @@ If you do intensive coding with AI assistants, you've probably experienced the f
 
 Orvix (https://github.com/shahzaib2025/Orvix) is an open-source desktop workspace (built with Electron 33, React 19, and TypeScript) designed to keep deep work uninterrupted:
 
-- Multi-Engine Quota Sovereignty: Bypasses daily lockouts by load-balancing across OpenCode free community models and Antigravity I/O fallback layers.
+- Multi-Engine Quota Sovereignty: Bypasses daily lockouts by load-balancing across OpenCode free community models plus Kilo and BYOK fallback layers.
 - Atomic Patch Batching: Applies diffs across up to 16 files atomically with SHA-256 verification and automatic rollbacks on test failure.
 - Ephemeral Windows Sandbox: Test untrusted code in an isolated Windows Sandbox with zero host risk.
 - Visual Design Studio: Ephemeral dev server that measures layout shifts, contrast, and responsiveness in real time.
@@ -94,7 +94,7 @@ https://github.com/shahzaib2025/Orvix
 
 **Post 2 (The Quota Solution)**:
 > ⚡ **Quota Sovereignty Under the Hood**:
-> Instead of binding to a single desktop token that hits daily cutoffs, Orvix spawns isolated headless runtimes load-balancing across community models (DeepSeek V4.1 Flash, Nemotron, Space Bunny) with sub-50ms Antigravity I/O fallback.
+> Instead of binding to a single desktop token that hits daily cutoffs, Orvix spawns isolated headless runtimes load-balancing across community models (DeepSeek V4.1 Flash, Nemotron, Space Bunny) with fast OpenCode, Kilo, and BYOK fallback.
 >
 > Unlimited free model inference. Zero paywalls.
 

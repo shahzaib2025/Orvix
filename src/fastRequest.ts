@@ -1,4 +1,4 @@
-import { windowCorrection } from "./fastTaskContinuity";
+import { windowCorrection, moreInfoFollowup } from "./fastTaskContinuity";
 export type FastRequestIntent = "conversation" | "continue" | "correct" | "refine" | "add" | "clarify" | "cancel" | "replace";
 
 // Interpret the completed utterance, never microphone energy, as task intent.
@@ -16,6 +16,7 @@ export function fastRequestIntent(text: string): FastRequestIntent {
   // a new request such as "give me a report about solar panels" still replaces it.
   if (/^(?:please\s+)?(?:(?:give|show|send) me (?:the|its|your|that|this) (?:report|results?|findings|update)|(?:where is|where's) (?:the|my|your) (?:report|answer|results?)|(?:why|how come) (?:did you|have you|you) (?:stop(?:ped)?|pause(?:d)?)(?: (?:working|the work|the research|the task))?|(?:have you|did you) (?:finish(?:ed)?|complete(?:d)?)(?: (?:it|the task|the work|the research))?)(?: yet)?$/i.test(value) || /^(?:রিপোর্ট(?:টা|টি)? (?:দাও|দিন|দেখাও|দেখান)|(?:কাজ(?:টা|টি)?|গবেষণা(?:টা|টি)?) (?:শেষ|সম্পূর্ণ) (?:করলে|করলেন|করেছ|করেছেন) (?:না কেন|কি)|(?:কেন|কী কারণে) (?:থেমে গেলে|থেমে গেছ|কাজ বন্ধ করলে)|(?:রিপোর্ট|ফলাফল|উত্তর)(?:টা|টি)? কোথায়)$/i.test(value)) return "continue";
   if (/^(?:yes|yeah|yep|ok|okay|thanks|thank you|go on|keep going|continue|resume|next|are you done|is it done|what(?:'s| is) (?:the status|happening)|how(?:'s| is) it going|are you (?:still )?(?:working|there)|হ্যাঁ|হ্যা|ঠিক আছে|আচ্ছা|ধন্যবাদ|চালিয়ে যাও|চালিয়ে যাও|চালিয়ে যান|চালিয়ে যান|চালু রাখো|হয়েছে|হয়েছে|শেষ হয়েছে|শেষ হয়েছে|কাজ কি শেষ|কাজ হচ্ছে|কতদূর|কি হলো|কী হলো)$/i.test(value)) return "continue";
+  if (moreInfoFollowup(value)) return "add";
   if (/^(?:also\b|and also\b|add\b|include\b|what about\b|আরও|এছাড়াও|এছাড়াও|যোগ করো|যোগ করুন)/i.test(value)) return "add";
   // A substantive follow-up adds a new outcome; it is not a status-only
   // continuation and must not discard the existing evidence or replay its reply.

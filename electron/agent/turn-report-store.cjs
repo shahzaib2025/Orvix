@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { promisify } = require('node:util');
-const { diffLines } = require('diff');
+const { lineCounts } = require('./change-store.cjs');
 
 const limit = 24 * 1024 * 1024;
 const idPattern = /^[\w-]{1,100}$/;
@@ -34,11 +34,10 @@ function mergeEntries(earlier, latest) {
     let added = 0;
     let deleted = 0;
     if (!binary && previous.diffAvailable !== false) {
-      for (const part of diffLines(before === null ? '' : Buffer.from(before, 'base64').toString('utf8'),
-        after === null ? '' : Buffer.from(after, 'base64').toString('utf8'))) {
-        if (part.added) added += part.count ?? 0;
-        if (part.removed) deleted += part.count ?? 0;
-      }
+      ({ added, deleted } = lineCounts(
+        before === null ? '' : Buffer.from(before, 'base64').toString('utf8'),
+        after === null ? '' : Buffer.from(after, 'base64').toString('utf8'),
+      ));
     } else { added = previous.added + entry.added; deleted = previous.deleted + entry.deleted; }
     combined.set(entry.path, { ...entry, before, after, binary, added, deleted,
       kind: before === null ? 'created' : after === null ? 'deleted' : 'modified',
@@ -56,14 +55,18 @@ function createTurnReportStore(app) {
   }
   function publicReport(data) {
     return { changes: data.entries.map(({ before, after, ...entry }) => entry), recordedAt: data.recordedAt,
-      comparisonsLimited: data.comparisonsLimited === true, verification: data.verification ?? null };
+      comparisonsLimited: data.comparisonsLimited === true, verification: data.verification ?? null,
+      ...(data.checkpointId ? { checkpointId: data.checkpointId } : {}) };
   }
-  async function write(taskId, requestId, entries, verification = null, merge = false) {
+  async function write(taskId, requestId, entries, verification = null, merge = false, extra = null) {
     const target = file(taskId, requestId);
     const earlier = merge ? await read(taskId, requestId) : null;
     const combined = earlier?.entries ? mergeEntries(earlier.entries, entries) : entries;
+    const checkpointId = extra?.checkpointId ?? earlier?.checkpointId ?? null;
     const data = { recordedAt: Date.now(), comparisonsLimited: earlier?.comparisonsLimited === true || combined.some(entry => !entry.directory && !entry.binary && entry.diffAvailable === false),
-      verification: verification ?? earlier?.verification ?? null, entries: combined.map(entry => ({
+      verification: verification ?? earlier?.verification ?? null,
+      ...(checkpointId ? { checkpointId } : {}),
+      entries: combined.map(entry => ({
       ...entry, diffAvailable: entry.diffAvailable !== false && !entry.directory && !entry.binary,
     })) };
     let compressed = await gzip(Buffer.from(JSON.stringify(data)));

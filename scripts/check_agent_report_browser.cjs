@@ -13,7 +13,8 @@ window.configureClipboard=(mode)=>{window.calls=[];window.orvixDesktop={manageCl
 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async(text)=>{window.calls.push({route:'browser',text});if(mode==='browser'||mode==='desktop-status')return;throw Error('Browser unavailable');}}});
 document.execCommand=(command)=>{window.calls.push({route:'selection',command});if(mode==='fallback'||mode==='fail'){const data=new DataTransfer();const e=new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true});document.activeElement.dispatchEvent(e);window.calls.push({route:'copy-event',text:data.getData('text/plain')});}return mode==='fallback';};};
 window.configureClipboard('desktop');
-function Fixture(){const[text,setText]=useState(${JSON.stringify(source)});window.setReport=setText;return <main className="agent-dashboard"><div className="agent-user-bubble"><UserMessageCopy text={text}/></div><div className="agent-response"><div className="agent-response-body"><AgentReport text={text}/><ReplyActions text={text}/></div></div><input id="focus-target" defaultValue="restore selection"/><p id="selection-target">Retain this selected text.</p></main>};
+const fileSource='Source: '+String.fromCharCode(96)+'src/engine.cjs'+String.fromCharCode(96)+', '+String.fromCharCode(96)+'src/context-manager.cjs'+String.fromCharCode(96)+'.';
+function Fixture(){const[text,setText]=useState(${JSON.stringify(source)});window.setReport=setText;const stamp=Date.parse('2025-01-02T03:04:05Z');return <main className="agent-dashboard"><div className="agent-user-message agent-user-bubble"><UserMessageCopy text={text} createdAt={stamp}/></div><div className="agent-response"><div className="agent-response-body"><AgentReport text={text}/><ReplyActions text={text} timestamp={stamp}/></div></div><div className="agent-response-body" id="file-chip-fixture"><div className="agent-report-prose"><p>Source: <button type="button" className="agent-local-file-link"><code>src/engine.cjs</code></button>, <button type="button" className="agent-local-file-link"><code>src/context-manager.cjs</code></button>.</p></div></div><input id="focus-target" defaultValue="restore selection"/><p id="selection-target">Retain this selected text.</p></main>};
 createRoot(document.getElementById('root')).render(<Fixture/>);`;
 fs.writeFileSync(path.join(root,'fixture.tsx'),entry);
 esbuild.buildSync({entryPoints:[path.join(root,'fixture.tsx')],bundle:true,format:'iife',platform:'browser',jsx:'automatic',outfile:path.join(root,'fixture.js')});
@@ -23,15 +24,27 @@ let browser;
 async function check(name,fn){await fn();report.checks.push(name);console.log('Passed:',name);}
 (async()=>{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
- const page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>report.errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port);await page.getByRole('table').waitFor();
+ const page=await browser.newPage({viewport:{width:1280,height:1000}});page.on('pageerror',e=>{report.errors.push(e.message);if(process.env.REPORT_DEBUG)console.log('PAGEERROR',e.stack);});await page.goto('http://127.0.0.1:'+server.address().port);await page.getByRole('table').waitFor();
  const lastText=async()=>page.evaluate(()=>window.calls.findLast(c=>c.text!==undefined)?.text);
  const reset=mode=>page.evaluate(mode=>window.configureClipboard(mode),mode);
- const copy=async(label,nth=0)=>{await reset('desktop');await page.getByRole('button',{name:label,exact:true}).nth(nth).click();await page.waitForFunction(()=>window.calls.length>0);return lastText();};
- await check('whole-response and message controls copy the original CRLF Markdown',async()=>{
-  assert.equal(await copy('Copy response'),source);assert.equal(await copy('Copy message'),source);
- });
- await check('parent section includes nested headings; duplicates use independent ranges',async()=>{
-  assert.equal(await copy('Copy section: Checks'),source.slice(source.indexOf('## Checks'),source.indexOf('## Same')));
+   const copy=async(label,nth=0)=>{await reset('desktop');await page.locator('.agent-user-bubble').first().hover();await page.getByRole('button',{name:label,exact:true}).nth(nth).click();await page.waitForFunction(()=>window.calls.length>0);return lastText();};
+  await check('whole-response and message controls copy the original CRLF Markdown',async()=>{
+   assert.equal(await copy('Copy response'),source);assert.equal(await copy('Copy message'),source);
+  });
+  await check('resolved file chips render as inline text instead of native buttons',async()=>{
+   const chip=page.locator('#file-chip-fixture .agent-local-file-link').first();
+   await chip.waitFor();
+   const style=await chip.evaluate(el=>{const s=getComputedStyle(el);return{background:s.backgroundColor,borderTopWidth:s.borderTopWidth,borderLeftWidth:s.borderLeftWidth,paddingLeft:s.paddingLeft,paddingTop:s.paddingTop,display:s.display,color:s.color};});
+   assert.equal(style.background,'rgba(0, 0, 0, 0)','file chip must not paint the native button background');
+   assert.equal(style.borderTopWidth,'0px');
+   assert.equal(style.borderLeftWidth,'0px');
+   assert.equal(style.paddingLeft,'0px');
+   assert.equal(style.paddingTop,'0px');
+   assert.equal(style.display,'inline');
+   assert.equal(await page.locator('#file-chip-fixture .agent-local-file-link code').first().innerText(),'src/engine.cjs');
+  });
+  await check('parent section includes nested headings; duplicates use independent ranges',async()=>{
+   assert.equal(await copy('Copy section: Checks'),source.slice(source.indexOf('## Checks'),source.indexOf('## Same')));
   assert.equal(await copy('Copy section: Same',0),'## Same\r\nFirst\r\n\r\n');
   assert.equal(await copy('Copy section: Same',1),source.slice(source.lastIndexOf('## Same')));
  });

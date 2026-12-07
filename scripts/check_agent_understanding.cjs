@@ -6,7 +6,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { createEvidenceStore } = require('../electron/agent/evidence-store.cjs');
 const { createExecutionMapStore } = require('../electron/agent/execution-map.cjs');
-const { createDecisionPlanner } = require('../electron/agent/decision-planning.cjs');
+const { createDecisionPlanner } = require('./legacy/decision-planning.cjs');
 const { createProjectMap } = require('../electron/agent/project-map.cjs');
 const { createSemanticService } = require('../electron/agent/semantic-service.cjs');
 const { selectContext } = require('../electron/agent/context-selection.cjs');
@@ -22,17 +22,16 @@ function fixture() {
   const workspaces = { list: () => [root], assert: (_task, file) => { const resolved = path.resolve(file); const rel = path.relative(root, resolved); if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) throw new Error('Outside workspace'); return resolved; } };
   return { root, app, evidence, execution, workspaces, cleanup: () => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('orvix-understanding-')); fs.rmSync(root, { recursive: true, force: true }); } };
 }
-const intent = { goal: 'Notify once after a brightness change', feature: 'Brightness monitor', trigger: 'Settled change', expectedBehavior: 'One notification with old and final values', exclusions: ['Threshold notifications'], assumptions: [{ text: 'Do not notify at initial baseline', basis: 'Only changes were requested' }], examples: [{ input: '50% stays at 50%', expected: 'No notification' }, { input: '50% becomes 51%', expected: 'One notification' }], questions: [] };
 const criterion = (id = 'settled') => ({ id, requirementId: 'changes', description: 'One settled change notice', observable: 'Notification renderer acknowledges display with old and new values', negativeCase: 'Initial baseline and unchanged samples produce no notification', method: 'sensor' });
 function plannerFor(f, review) { return createDecisionPlanner({ ...f, taskId: 'task', requestId: 'turn', signal: signal(), publish: () => {}, review }); }
 
-test('independent plans preserve concrete examples and require coverage of every acceptance case', async () => {
+test('independent acceptance plans require coverage of every acceptance case', async () => {
   const f = fixture();
   try {
     const seen = [];
-    const planner = plannerFor(f, async (purpose, prompt) => { seen.push([purpose, prompt]); return JSON.stringify(purpose === 'request_understanding' ? intent : purpose === 'acceptance_planning' ? { status: 'approved', criteria: [criterion(), { ...criterion('no-baseline'), description: 'Initial baseline never notifies' }], missingRequirements: [] } : { status: 'approved', reason: 'Check observes the actual notification display' }); });
+    const planner = plannerFor(f, async (purpose, prompt) => { seen.push([purpose, prompt]); return JSON.stringify(purpose === 'acceptance_planning' ? { status: 'approved', criteria: [criterion(), { ...criterion('no-baseline'), description: 'Initial baseline never notifies' }], missingRequirements: [] } : { status: 'approved', reason: 'Check observes the actual notification display' }); });
     const understood = await planner.interpret(f.execution.read('task', 'turn').objective);
-    assert.equal(understood.trigger, 'Settled change'); assert.equal(understood.examples[0].expected, 'No notification');
+    assert.equal(understood.goal, f.execution.read('task', 'turn').objective);
     const plan = await planner.acceptance({ files: [] });
     const review = await planner.check({ requirement_ids: ['changes'], acceptance_ids: ['settled'], steps: [{ action: 'assert_notification' }] }, {}, 'sensor');
     assert.equal(review.acceptanceStamp, plan.stamp);
@@ -40,14 +39,55 @@ test('independent plans preserve concrete examples and require coverage of every
     proof('settled'); assert.equal(f.execution.view('task', 'turn', 'fresh').complete, false);
     proof('no-baseline'); assert.equal(f.execution.view('task', 'turn', 'fresh').complete, true);
     assert.equal(f.execution.view('task', 'turn', 'changed').requirements[0].status, 'stale');
-    assert.ok(seen.find(([purpose, prompt]) => purpose === 'acceptance_planning' && prompt.includes('50% stays at 50%')));
+    assert.ok(seen.find(([purpose, prompt]) => purpose === 'acceptance_planning' && prompt.includes('Notify once for a settled brightness change')));
+  } finally { f.cleanup(); }
+});
+
+test('completion review is reused only for the exact same outcome', async () => {
+  const f = fixture(); let completionReviews = 0;
+  try {
+    const planner = plannerFor(f, async purpose => {
+      if (purpose === 'acceptance_planning') return JSON.stringify({ status: 'approved', criteria: [{ ...criterion(), method: 'observation' }], missingRequirements: [] });
+      if (purpose === 'completion_review') { completionReviews++; return JSON.stringify({ status: 'reviewed', coveredIds: ['settled'], unsupportedClaims: [], reason: 'Observed reply.' }); }
+      return JSON.stringify({ status: 'approved', reason: 'Fixture review.' });
+    });
+    await planner.acceptance({});
+    const outcome = { fingerprint: 'same-state', reply: 'Display is 99', checks: [], changes: [], scope: [] };
+    const first = await planner.finish(outcome);
+    const second = await planner.finish({ ...outcome });
+    assert.deepEqual(first.coveredIds, ['settled']);
+    assert.deepEqual(second.coveredIds, ['settled']);
+    assert.equal(second.cached, true);
+    assert.equal(completionReviews, 1);
+    await planner.finish({ ...outcome, reply: 'Display is 100' });
+    await planner.finish({ ...outcome, fingerprint: 'changed-state' });
+    await planner.finish({ ...outcome, checks: [{ status: 'passed', phase: 'focused' }] });
+    assert.equal(completionReviews, 4);
+  } finally { f.cleanup(); }
+});
+
+test('acceptance planning degrades to a provisional observation plan instead of blocking mutations', async () => {
+  const f = fixture();
+  try {
+    const planner = plannerFor(f, async () => { throw new Error('Reviewer offline'); });
+    const preflight = await planner.preflight({});
+    assert.equal(preflight.status, 'approved');
+    assert.equal(preflight.provisional, true);
+    const plan = f.execution.read('task', 'turn').acceptance;
+    assert.equal(plan.status, 'approved');
+    assert.equal(plan.provisional, true);
+    assert.equal(plan.criteria.length, 1);
+    assert.equal(plan.criteria[0].method, 'observation');
+    const cached = await planner.preflight({});
+    assert.equal(cached.status, 'approved');
+    assert.equal(cached.acceptanceStamp, preflight.acceptanceStamp);
   } finally { f.cleanup(); }
 });
 
 test('changed acceptance criteria invalidate old proofs even when IDs are reused', async () => {
   const f = fixture(); let revision = 0;
   try {
-    const planner = plannerFor(f, async purpose => JSON.stringify(purpose === 'request_understanding' ? intent : { status: 'approved', criteria: [{ ...criterion(), observable: revision ? 'Display acknowledgement plus saved inbox record' : criterion().observable }], missingRequirements: [] }));
+    const planner = plannerFor(f, async () => JSON.stringify({ status: 'approved', criteria: [{ ...criterion(), observable: revision ? 'Display acknowledgement plus saved inbox record' : criterion().observable }], missingRequirements: [] }));
     await planner.interpret('Monitor changes'); const old = await planner.acceptance({});
     const proof = f.evidence.record('task', 'turn', { kind: 'verification', name: 'check', command: 'check', phase: 'user_flow', status: 'passed', reviewStatus: 'approved', acceptanceStamp: old.stamp, acceptanceIds: ['settled'], requirementIds: ['changes'], stateFingerprint: 'same' }, 'Observed'); f.execution.observe('task', 'turn', proof);
     assert.equal(f.execution.view('task', 'turn', 'same').complete, true);
@@ -55,17 +95,23 @@ test('changed acceptance criteria invalidate old proofs even when IDs are reused
   } finally { f.cleanup(); }
 });
 
-test('coverage gaps, malformed reviews and unavailable reviewers cannot become approved evidence', async () => {
+test('coverage gaps and unavailable reviewers degrade to provisional observation criteria', async () => {
   const f = fixture();
   try {
     const missing = plannerFor(f, async () => JSON.stringify({ status: 'approved', criteria: [], missingRequirements: [] }));
-    assert.equal((await missing.acceptance({})).status, 'needs_revision');
-    assert.equal((await missing.check({ requirement_ids: ['changes'] }, {}, 'sensor')).status, 'rejected');
-    const malformed = plannerFor(f, async () => JSON.stringify({ ...intent, assumptions: 'guessed' }));
-    assert.equal((await malformed.interpret('Change brightness', true)).status, 'unavailable');
+    const missingPlan = await missing.acceptance({});
+    assert.equal(missingPlan.status, 'approved');
+    assert.equal(missingPlan.provisional, true);
+    assert.equal((await missing.check({ requirement_ids: ['changes'] }, {}, 'sensor')).status, 'deferred');
+    const local = plannerFor(f, async () => { throw new Error('Interpretation must not call a reviewer'); });
+    const localIntent = await local.interpret('Change brightness', true);
+    assert.equal(localIntent.goal, 'Change brightness');
+    assert.equal(localIntent.expectedBehavior, 'Change brightness');
     const offline = plannerFor(f, async () => { throw new Error('Review model unavailable'); });
-    assert.equal((await offline.acceptance({}, true)).status, 'unavailable');
-    assert.equal((await offline.check({ requirement_ids: ['changes'] }, {}, 'sensor')).status, 'unavailable');
+    const offlinePlan = await offline.acceptance({}, true);
+    assert.equal(offlinePlan.status, 'approved');
+    assert.equal(offlinePlan.provisional, true);
+    assert.equal((await offline.check({ requirement_ids: ['changes'] }, {}, 'sensor')).status, 'deferred');
     assert.equal(f.execution.view('task', 'turn', 'same').complete, false);
   } finally { f.cleanup(); }
 });
@@ -92,14 +138,16 @@ test('unverified work does not invalidate complete acceptance criteria or trap a
   } finally { f.cleanup(); }
 });
 
-test('a genuine acceptance coverage gap remains blocked', async () => {
+test('a genuine acceptance coverage gap becomes a provisional plan instead of blocking', async () => {
   const f = fixture();
   try {
     const planner = plannerFor(f, async () => JSON.stringify({ status: 'needs_revision', criteria: [criterion()], missingRequirements: ['changes'],
       reason: 'The criterion does not cover the required unchanged-brightness case.' }));
     const plan = await planner.acceptance({ files: [] });
-    assert.equal(plan.status, 'needs_revision');
-    assert.deepEqual(plan.missingRequirements, ['changes']);
+    assert.equal(plan.status, 'approved');
+    assert.equal(plan.provisional, true);
+    assert.deepEqual(plan.missingRequirements, []);
+    assert.equal(plan.criteria[0].method, 'observation');
   } finally { f.cleanup(); }
 });
 
@@ -112,18 +160,14 @@ test('success printing is rejected without calling a reviewer', async () => {
   } finally { f.cleanup(); }
 });
 
-test('follow-up interpretation receives the earlier human task instead of asking to repeat it', async () => {
-  const f = fixture();
+test('follow-up interpretation uses only the current user message without a hidden reviewer', async () => {
+  const f = fixture(); let reviews = 0;
   try {
-    const planner = plannerFor(f, async (purpose, prompt) => {
-      assert.equal(purpose, 'request_understanding');
-      assert.match(prompt, /Earlier task context/); assert.match(prompt, /Finish the white Three\.js website/);
-      assert.match(prompt, /Do not ask the user to repeat a task/);
-      return JSON.stringify({ ...intent, goal: 'Finish the white Three.js website', feature: 'Website', questions: [{question:'Preferred accent color?',impact:'optional'}] });
-    });
+    const planner = plannerFor(f, async () => { reviews++; throw new Error('Interpretation must not call a reviewer'); });
     const value = await planner.interpret('You are stuck, complete the task', false, { originalTaskGoal: 'Finish the white Three.js website', earlierHumanRequests: ['Use separate HTML, CSS and JS files'] });
-    assert.equal(value.questions.filter(item => item.impact === 'material').length, 0); assert.equal(value.understandingVersion, 2);
-    assert.equal((await planner.interpret('same')).goal, value.goal);
+    assert.equal(value.goal, 'You are stuck, complete the task');
+    assert.equal(reviews, 0);
+    assert.equal((await planner.interpret('same')).goal, 'same');
   } finally { f.cleanup(); }
 });
 
@@ -219,10 +263,8 @@ test('a later turn retrieves relevant saved evidence from the same task without 
     const source = f.evidence.record('task', 'earlier', { kind: 'tool', name: 'read_file' }, 'Earlier observed brightness configuration: notifications follow settled changes.');
     createTaskMemoryStore(f.app).write('task', { goal: 'Understand brightness notifications', latestRequest: 'Read brightness configuration', status: 'completed', savedEvidence: [{ id: source.id, requestId: 'earlier', name: 'read_file', file: 'brightness.ts', recordedAt: source.recordedAt, requirementIds: [] }] });
     engine = createAgentEngine(f.app, {getKey: () => 'fixture-key'}, () => {}, () => {}, {nativeSnapshot: async () => ({status:'unavailable'}), reviewModel: async ({purpose,history}) => {
-      let value;
-      if (purpose === 'request_understanding') value = intent;
-      else if (purpose === 'execution_requirements') value = { requirements: [{ text: 'Use the earlier brightness observation to explain the requested behavior.', verification_types: ['research'] }] };
-      else { const requirements = JSON.parse(/Requirements:\n([^\n]+)\nObserved project sources/.exec(history[0].content)[1]); value = {status:'approved',criteria:requirements.map(req => ({...criterion('criterion-' + req.id),requirementId:req.id})),missingRequirements:[]}; }
+      const requirements = JSON.parse(/Requirements:\n([^\n]+)\nObserved project sources/.exec(history[0].content)[1]);
+      const value = {status:'approved',criteria:requirements.map(req => ({...criterion('criterion-' + req.id),requirementId:req.id})),missingRequirements:[]};
       return {text:JSON.stringify(value),calls:[]};
     }, requestModel: async ({history}) => {
       if (step++ === 0) {
@@ -240,37 +282,40 @@ test('a later turn retrieves relevant saved evidence from the same task without 
   } finally {engine?.shutdown();f.cleanup();}
 });
 
-test('material clarification pauses edits and invalidates the rest of an already proposed batch', async () => {
-  const f = fixture(); const { createAgentEngine } = require('../electron/agent/engine.cjs'); let engine, step = 0, asked = 0; const events = []; const project = fs.mkdtempSync(path.join(__dirname, 'agent-understanding-fixture-')); const file = path.join(project, 'choice.txt');
-  fs.writeFileSync(path.join(project, 'package.json'), '{"name":"understanding-fixture"}');
-  const call = (name, args, id) => ({ id, name, args });
-  const answer = calls => ({ text: '', calls, route: 'chat', raw: { content: null, tool_calls: calls.map(item => ({ id: item.id, type: 'function', function: { name: item.name, arguments: JSON.stringify(item.args) } })) } });
+
+
+test('read_evidence without source_request_id resolves earlier-turn evidence within the same task and preserves cross-task isolation', async () => {
+  const f = fixture(), { createAgentEngine } = require('../electron/agent/engine.cjs'), { createTaskMemoryStore } = require('../electron/agent/task-memory-store.cjs'); let engine, step = 0;
   try {
-    engine = createAgentEngine(f.app, { getKey: () => 'fixture-key' }, event => {
-      events.push(event);
-      if (event.type === 'clarification' && event.phase !== 'remove') {
-        asked++; assert.equal(fs.existsSync(file), false); assert.equal(engine.journal.metadata('task').safe, true);
-        assert.equal(events.filter(item => item.type === 'tool' && item.name === 'write_file' && item.phase === 'started').length, 0, 'clarification wait cannot appear as a running edit');
-        engine.answerQuestion(event.questionId, 'Changes only');
+    const sameTaskSource = f.evidence.record('task-cont', 'earlier-turn', { kind: 'tool', name: 'search_content' }, 'id="mosaic" g01..g16');
+    const otherTaskSource = f.evidence.record('other-task', 'other-turn', { kind: 'tool', name: 'read_file' }, 'SECRET_CROSS_TASK');
+    createTaskMemoryStore(f.app).write('task-cont', { goal: 'Update photo box', latestRequest: 'continue', status: 'stopped' });
+    engine = createAgentEngine(f.app, {getKey: () => 'fixture-key'}, () => {}, () => {}, {nativeSnapshot: async () => ({status:'unavailable'}), requestModel: async ({history}) => {
+      if (step++ === 0) {
+        return {
+          text: '',
+          calls: [
+            { id: 'same-task', name: 'read_evidence', args: { evidence_id: sameTaskSource.id } },
+            { id: 'cross-task', name: 'read_evidence', args: { evidence_id: otherTaskSource.id } },
+          ],
+          route: 'chat'
+        };
       }
-    }, () => {}, { nativeSnapshot: async () => ({ status: 'unavailable', reason: 'Fixture has no hardware' }), reviewModel: async ({ purpose, history }) => {
-      assert.equal(history.length, 1, 'review must not inherit the executor conversation');
-      let value;
-      if (purpose === 'request_understanding') value = { ...intent, questions: [{ question: 'Change notifications or threshold notifications?', impact: 'material', options: ['Changes only', 'Threshold'] }] };
-      else if (purpose === 'execution_requirements') value = { requirements: [{ text: 'Implement the clarified brightness notification behavior.', verification_types: ['focused', 'user_flow'] }] };
-      else if (purpose === 'acceptance_planning') { const requirements = JSON.parse(/Requirements:\n([^\n]+)\nObserved project sources/.exec(history[0].content)[1]); value = { status: 'approved', criteria: requirements.map(req => ({ ...criterion('criterion-' + req.id), requirementId: req.id })), missingRequirements: [] }; }
-      else value = { status: 'approved', reason: 'Actual state check' };
-      return { text: JSON.stringify(value), calls: [] };
-    }, requestModel: async ({ history }) => {
-      if (step++ === 0) return answer([call('open_workspace', { directory: project }, 'open')]);
-      if (step === 2) return answer([call('write_file', { file, content: 'Wrong assumption' }, 'wrong'), call('write_file', { file, content: 'Also wrong' }, 'wrong-batch')]);
-      if (step === 3) { assert.equal(fs.existsSync(file), false); assert.ok(JSON.stringify(history).includes('Changes only')); return answer([call('write_file', { file, content: 'Changes only' }, 'correct')]); }
-      return { text: 'Implemented the clarified behavior; verification remains pending.', calls: [], route: 'chat', raw: { content: 'Implemented the clarified behavior; verification remains pending.' } };
-    } });
-    await engine.run({ taskId: 'task', requestId: 'turn', modelId: 'opencode/big-pickle', accessMode: 'Full access', accessModeVersion: 2, messages: [{ role: 'user', content: 'Monitor brightness' }] });
-    assert.equal(asked, 1); assert.equal(fs.readFileSync(file, 'utf8'), 'Changes only'); assert.equal(engine.pendingQuestion('task', 'turn'), null);
-    assert.ok(events.some(item => item.type === 'activity' && item.message.startsWith('Waiting for your answer')));
-    const successfulWrite = events.find(item => item.type === 'tool' && item.callId === 'correct' && item.phase === 'completed' && !item.failed);
-    assert.ok(successfulWrite && successfulWrite.durationMs >= 0);
-  } finally { engine?.shutdown(); assert.equal(path.dirname(project), __dirname); assert.ok(path.basename(project).startsWith('agent-understanding-fixture-')); fs.rmSync(project, { recursive: true, force: true }); f.cleanup(); }
+      const sameTool = history.findLast(item => item.role === 'tool' && item.tool_call_id === 'same-task');
+      const crossTool = history.findLast(item => item.role === 'tool' && item.tool_call_id === 'cross-task');
+      assert.match(sameTool.content, /"requestId":"earlier-turn"/);
+      assert.match(sameTool.content, /g01\.\.g16/);
+      assert.match(crossTool.content, /Do not repeat read_evidence with this ID/);
+      return { text: 'Resolved same-task evidence cleanly.', calls: [], route: 'chat' };
+    }});
+    const result = await engine.run({
+      taskId: 'task-cont',
+      requestId: 'continue-turn',
+      modelId: 'opencode/big-pickle',
+      accessMode: 'Plan',
+      accessModeVersion: 2,
+      messages: [{ role: 'user', content: 'continue' }]
+    });
+    assert.equal(result.text, 'Resolved same-task evidence cleanly.');
+  } finally {engine?.shutdown();f.cleanup();}
 });

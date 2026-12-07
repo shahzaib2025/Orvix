@@ -35,13 +35,17 @@ function createRuntimeLease(root, { safeStorage } = {}) {
     const record = read();
     if (!record) return null;
     if (!alive(record.pid)) { clear(record.owner); return null; }
-    if (!record.auth || !storage?.isEncryptionAvailable()) { clear(record.owner); return null; }
+    if (record.parentPid && record.parentPid !== process.pid && alive(record.parentPid)) {
+      throw new Error('The retained native worker still has a live owner process. No duplicate worker was started; close the other Orvix instance before reconnecting this task.');
+    }
+    if (!record.auth || !storage?.isEncryptionAvailable()) {
+      throw new Error('The retained worker authentication cannot be recovered.');
+    }
     let authorization;
     try {
       authorization = storage.decryptString(Buffer.from(record.auth, 'base64'));
     } catch {
-      clear(record.owner);
-      return null;
+      throw new Error('The retained worker authentication cannot be recovered.');
     }
     const url = `http://127.0.0.1:${record.port}`;
     let reply;
@@ -61,9 +65,6 @@ function createRuntimeLease(root, { safeStorage } = {}) {
     if (!healthy) {
       clear(record.owner);
       return null;
-    }
-    if (record.parentPid && record.parentPid !== process.pid && alive(record.parentPid)) {
-      throw new Error('The retained native worker still has a live owner process. No duplicate worker was started; close the other Orvix instance before reconnecting this task.');
     }
     return { ...record, authorization, url };
   }

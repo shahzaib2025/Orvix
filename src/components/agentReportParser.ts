@@ -10,11 +10,69 @@ export type ReportBlock = SourceSpan & (
   | { kind: "table"; headers: string[]; rows: string[][]; alignments: TableAlignment[]; columns: number }
 );
 
+export function normalizeTableSource(source: string): string {
+  if (!source.includes("|")) return source;
+
+  const rawLines = source.split(/\r?\n/);
+  const outLines: string[] = [];
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    // Check if line contains a markdown table divider pattern: |:?-+:?|
+    const dividerRegex = /\|\s*(?::?-+:?\s*\|){2,}/;
+    const dividerMatch = line.match(dividerRegex);
+
+    if (dividerMatch && line.includes("|")) {
+      const divIdx = line.indexOf(dividerMatch[0]);
+      const before = line.slice(0, divIdx).trim();
+      const divider = dividerMatch[0].trim();
+      const after = line.slice(divIdx + dividerMatch[0].length).trim();
+
+      if (before.includes("|")) {
+        let headerLine = before.trim();
+        if (!headerLine.endsWith("|")) headerLine += " |";
+        outLines.push(headerLine);
+        outLines.push(divider);
+
+        if (after) {
+          const rowParts = after.split(/\|\s*\|/).filter(Boolean);
+          for (const part of rowParts) {
+            let row = part.trim();
+            if (!row.startsWith("|")) row = "| " + row;
+            if (!row.endsWith("|")) row = row + " |";
+            outLines.push(row);
+          }
+        }
+        continue;
+      }
+    }
+
+    // Check if line contains squished rows after a table header/divider:
+    if (line.includes("|") && /\|\s{1,5}\|/.test(line) && !line.includes("```")) {
+      const parts = line.split(/\|\s{1,5}\|/).filter(Boolean);
+      if (parts.length > 1) {
+        for (const part of parts) {
+          let row = part.trim();
+          if (!row.startsWith("|")) row = "| " + row;
+          if (!row.endsWith("|")) row = row + " |";
+          outLines.push(row);
+        }
+        continue;
+      }
+    }
+
+    outLines.push(line);
+  }
+
+  return outLines.join("\n");
+}
+
 function sourceLines(source: string): Line[] {
+  const normalized = normalizeTableSource(source);
   const lines: Line[] = [];
   const pattern = /([^\r\n]*)(\r\n|\r|\n|$)/g;
   let match: RegExpExecArray | null;
-  while ((match = pattern.exec(source)) && match[0].length) {
+  while ((match = pattern.exec(normalized)) && match[0].length) {
     lines.push({ value: match[1], start: match.index, contentEnd: match.index + match[1].length, end: pattern.lastIndex });
   }
   return lines;
@@ -52,8 +110,14 @@ function tableAt(lines: Line[], index: number) {
   if (!lines[index]?.value.includes("|") || !lines[index + 1]?.value.includes("|")) return null;
   const headers = splitTableRow(lines[index].value);
   const dividers = splitTableRow(lines[index + 1].value);
-  if (!headers.length || headers.length !== dividers.length || !dividers.every(cell => /^:?-{3,}:?$/.test(cell))) return null;
-  return { headers, alignments: dividers.map((cell): TableAlignment => cell.endsWith(":") ? cell.startsWith(":") ? "center" : "right" : "left") };
+  if (!headers.length || !dividers.length) return null;
+  if (!dividers.every(cell => /^:?-+:?$/.test(cell))) return null;
+  // If headers and dividers differ slightly (e.g. trailing empty column), align them
+  while (headers.length < dividers.length) headers.push("");
+  return {
+    headers: headers.slice(0, dividers.length),
+    alignments: dividers.map((cell): TableAlignment => cell.endsWith(":") ? cell.startsWith(":") ? "center" : "right" : "left")
+  };
 }
 function startsBlock(lines: Line[], index: number) {
   const value = lines[index].value;
@@ -92,7 +156,17 @@ export function parseAgentReport(source: string): ReportBlock[] {
       index += 2;
       const rows: string[][] = [];
       while (index < lines.length && lines[index].value.trim() && lines[index].value.includes("|")
-        && !headingPattern.test(lines[index].value) && !fencePattern.test(lines[index].value)) rows.push(splitTableRow(lines[index++].value));
+        && !headingPattern.test(lines[index].value) && !fencePattern.test(lines[index].value)) {
+        const rawCells = splitTableRow(lines[index++].value);
+        if (table.headers.length > 0 && rawCells.length > table.headers.length * 1.4) {
+          for (let c = 0; c < rawCells.length; c += table.headers.length) {
+            const chunk = rawCells.slice(c, c + table.headers.length);
+            if (chunk.some(cell => cell.trim().length > 0)) rows.push(chunk);
+          }
+        } else {
+          rows.push(rawCells);
+        }
+      }
       blocks.push({ kind: "table", start, end: lines[index - 1].end, ...table, rows,
         columns: Math.max(table.headers.length, ...rows.map(row => row.length)) });
       continue;

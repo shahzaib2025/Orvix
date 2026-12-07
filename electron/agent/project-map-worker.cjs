@@ -11,7 +11,7 @@ parentPort.on('message', message => {
   const controller = new AbortController(); controllers.set(message.id, controller);
   queue = queue.then(async () => {
     try {
-      const result = await maps.refresh(message.root, message.taskId, workspaces, controller.signal);
+      const result = await maps.refresh(message.root, message.taskId, workspaces, controller.signal, message.reason);
       parentPort.postMessage({ id: message.id, result });
     } catch (error) { parentPort.postMessage({ id: message.id, error: error.message }); }
     finally { controllers.delete(message.id); }

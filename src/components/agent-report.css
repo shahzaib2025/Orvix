@@ -1,37 +1,80 @@
-.agent-report-prose{min-width:0;color:#d7d9de;font-size:13px;line-height:1.75;letter-spacing:.002em;overflow-wrap:anywhere}
+.agent-report-prose{min-width:0;color:#d7d9de;font-size:13px;line-height:1.75;letter-spacing:.002em;overflow-wrap:anywhere;animation:textAppear 0.2s cubic-bezier(0.16, 1, 0.3, 1) both}
+.agent-report-prose.no-reveal,.agent-report-prose.no-reveal .agent-report-reveal{animation:none !important}
+.agent-report-reveal{animation:reportReveal 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;animation-delay:calc(min(var(--block-index, 0), 10) * 24ms)}
+@keyframes reportReveal{0%{opacity:0;transform:translateY(6px)}100%{opacity:1;transform:translateY(0)}}
 .agent-report-prose>:first-child{margin-top:0}
-.agent-report-prose>p:first-child{color:#f0f2f6;font-size:14px;font-weight:520;line-height:1.65;letter-spacing:-.006em}
+.agent-dashboard .agent-report-prose>p:first-child {
+    color: #eeece8;
+    font-size: 15px;
+    font-weight: 450;
+}
 .agent-report-prose>:last-child{margin-bottom:0}
-.agent-report-prose p{line-height:20px;margin:0}
-.agent-report-heading{display:flex;align-items:baseline;gap:12px;min-width:0;margin:24px 0 10px}
+.agent-report-prose p {
+    line-height: 1.62;
+    margin-top: 13px;
+    margin-bottom: 0;
+}
+.agent-report-heading{display:flex;align-items:baseline;gap:12px;min-width:0;margin:26px 0 10px}
 .agent-report-heading:first-child{margin-top:0}
 .agent-report-heading :is(h1,h2,h3,h4,h5,h6){flex:1;min-width:0;margin:0;color:#f4f5f7;font-family:inherit;line-height:1.4;letter-spacing:-.02em;font-size:14px;font-weight:660}
 .agent-report-heading.level-1 h1{font-size:20px;font-weight:680}
 .agent-report-heading.level-2 h2{font-size:17px;font-weight:680}
+.agent-report-heading.level-1,.agent-report-heading.level-2{padding-bottom:8px;border-bottom:1px solid rgba(255, 255, 255, 0.065)}
+.agent-report-heading.level-3 :is(h3){color:#e9e8e4;font-size:14px;font-weight:650;letter-spacing:-.008em}
 .agent-report-heading:is(.level-4,.level-5,.level-6){margin-top:18px}
-.agent-report-prose strong{color:#f1f2f5;font-weight:670}
-.agent-report-prose em{color:#e8e9ef}
-.agent-report-prose ul,.agent-report-prose ol{margin:0;padding-left:24px}
-.agent-report-prose li{padding-left:0;margin:0}
-.agent-report-prose li::marker{color:#8ea9db}
-.agent-report-prose li.is-nested{margin-left:20px;color:#b9beca}
-.agent-report-prose code:not(pre code){padding:1px 5px;border:none;border-radius:10px;background:#292d34bf;color:#c8d9ff;font:11px/1.5 Consolas,"Cascadia Code",monospace;word-break:break-word}
-.agent-report-prose a{color:#a8c5ff;text-decoration:underline;text-decoration-color:#799acf88;text-underline-offset:3px}
-.agent-report-prose a:hover{color:#d0e0ff}
-.agent-report-prose blockquote{margin:12px 0 18px;padding:10px 15px;border-left:3px solid #8299c2;border-radius:0 8px 8px 0;background:#ffffff08;color:#bfc5d1}
-.agent-report-prose hr{height:1px;margin:23px 0;border:0;background:#383b42}
-.agent-report-table-block{min-width:0;max-width:100%;margin:5px 0 15px}
-.agent-report-table-toolbar{display:flex;justify-content:flex-end;margin-bottom:-30px;min-height:0}
-.agent-report-table-wrap{min-width:0;max-width:100%;overflow-x:auto;border:1px solid #3a3e47;border-radius:10px;scrollbar-color:#515761 transparent;scrollbar-width:thin}
-.agent-report-table-wrap:focus-visible{outline:2px solid #9bb7e2;outline-offset:3px}
+.agent-report-heading:is(.level-4,.level-5,.level-6) :is(h4,h5,h6){color:#cdd1d8;font-size:12.5px;font-weight:640;letter-spacing:.01em}
+.agent-report-prose strong{color:#f4f4f5;font-weight:600}
+.agent-report-prose em{color:#e4e4e7}
+.agent-report-prose ul,.agent-report-prose ol{margin:10px 0 0;padding-left:22px}
+.agent-report-prose ul ul,.agent-report-prose ol ol,.agent-report-prose ul ol,.agent-report-prose ol ul{margin-top:6px}
+.agent-report-prose li{padding-left:1px;margin:0;line-height:1.6}
+.agent-report-prose li+li{margin-top:6px}
+.agent-report-prose li::marker{color:#a89a83;font-weight:600}
+.agent-report-prose li.is-nested{margin-left:18px;color:#b9beca}
+.agent-report-prose code:not(pre code){padding:1px 5px;border:1px solid rgba(255,255,255,.085);border-radius:5px;background:rgba(255,255,255,.055);color:#e6dcc7;font:0.88em/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;letter-spacing:0;word-break:break-word;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.agent-report-prose a{color:#e5d2b3;text-decoration:underline;text-decoration-color:rgba(229, 210, 179, 0.34);text-decoration-thickness:1px;text-underline-offset:3px;transition:color .15s ease,text-decoration-color .15s ease}
+.agent-report-prose a:hover{color:#f8eeda;text-decoration-color:rgba(248, 238, 218, 0.72)}
+/* File chips are buttons when the path resolves. Reset the native button paint so
+   they stay inline text in every view that renders a report, even when another
+   panel stylesheet is not part of the loaded chunk. */
+.agent-report-prose .agent-local-file-link{display:inline;margin:0;padding:0;border:0;border-radius:0;background:none;font:inherit;text-align:inherit;text-decoration:none;color:inherit;box-shadow:none;appearance:none}
+.agent-report-prose .agent-local-file-link code{color:#dcc8a4;border-color:rgba(216, 196, 165, 0.2);background:rgba(216, 196, 165, 0.09);transition:color .15s ease,background .15s ease,border-color .15s ease}
+.agent-report-prose .agent-local-file-link:hover{background:none;color:#f4e8d3}
+.agent-report-prose .agent-local-file-link:hover code{color:#f8efdd;border-color:rgba(216, 196, 165, 0.38);background:rgba(216, 196, 165, 0.18)}
+/* Raise above the dashboard-level code chip override so a clickable path keeps its warm tint. */
+.agent-dashboard .agent-report-prose .agent-local-file-link code{color:#dcc8a4;border-color:rgba(216, 196, 165, 0.2);background:rgba(216, 196, 165, 0.09)}
+.agent-dashboard .agent-report-prose .agent-local-file-link:hover code{color:#f8efdd;border-color:rgba(216, 196, 165, 0.38);background:rgba(216, 196, 165, 0.18)}
+.agent-report-prose .agent-local-file-link:focus-visible{outline:2px solid #c9b893;outline-offset:2px}
+.agent-report-prose blockquote{margin:16px 0 18px;padding:12px 16px;border:1px solid rgba(255, 255, 255, 0.06);border-left:2px solid rgba(216, 196, 165, 0.5);border-radius:0 10px 10px 0;background:linear-gradient(90deg, rgba(216, 196, 165, 0.06), rgba(255, 255, 255, 0.02));color:#c3c8d2;font-style:normal}
+.agent-report-prose blockquote p{margin-top:0}
+.agent-report-prose blockquote p+p{margin-top:8px}
+.agent-report-prose hr{height:1px;margin:26px 0;border:0;background:linear-gradient(90deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02) 62%, transparent)}
+.agent-report-table-block{min-width:0;max-width:100%;margin:14px 0 20px}
+.agent-report-table-toolbar{display:flex;justify-content:flex-end;margin-bottom:6px;min-height:0}
+.agent-report-table-wrap{min-width:0;max-width:100%;overflow-x:auto;border:1px solid rgba(255, 255, 255, 0.08);border-radius:12px;background:rgba(255, 255, 255, 0.02);box-shadow:inset 0 1px 0 rgba(255, 255, 255, 0.04);scrollbar-color:rgba(255, 255, 255, 0.16) transparent;scrollbar-width:thin}
+.agent-report-table-wrap:focus-visible{outline:2px solid rgba(220, 201, 170, 0.65);outline-offset:3px}
 .agent-report-table-wrap table{width:100%;border-collapse:collapse;font-size:12px;white-space:normal}
-.agent-report-table-wrap th,.agent-report-table-wrap td{padding:12px 14px;text-align:left;vertical-align:top;border-bottom:1px solid #343840;min-width:130px;max-width:360px;overflow-wrap:anywhere}
-.agent-report-table-wrap th{background:#2a2e36;color:#d8dce5;font-size:11px;font-weight:650;white-space:nowrap}
+.agent-report-table-wrap th,.agent-report-table-wrap td{padding:10px 14px;text-align:left;vertical-align:middle;border-bottom:1px solid rgba(255, 255, 255, 0.06);min-width:100px;max-width:360px;overflow-wrap:anywhere}
+.agent-report-table-wrap th:first-child,.agent-report-table-wrap td:first-child{min-width:44px;max-width:65px;text-align:center}
+.agent-report-table-wrap th{background:rgba(255, 255, 255, 0.04);color:#e4e4e7;font-size:10.5px;font-weight:650;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
 .agent-report-table-wrap tr:last-child td{border-bottom:0}
-.agent-report-table-wrap tr:nth-child(even) td{background:#ffffff04}
+.agent-report-table-wrap tr:nth-child(2n) td{background:rgba(255, 255, 255, 0.018)}
+.agent-report-table-wrap tr:hover td{background:rgba(255, 255, 255, 0.045)}
+.agent-report-table-wrap td code{font-size:11px}
+
+/* Pill Badges for Leads, Ratings & Matches */
+.agent-pill-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.4;white-space:nowrap;letter-spacing:0.01em;transition:background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease}
+.agent-pill-badge.is-platinum{background:rgba(239, 68, 68, 0.16);color:#fca5a5;border:1px solid rgba(239, 68, 68, 0.3)}
+.agent-pill-badge.is-gold{background:rgba(249, 115, 22, 0.16);color:#fdba74;border:1px solid rgba(249, 115, 22, 0.3)}
+.agent-pill-badge.is-silver{background:rgba(234, 179, 8, 0.16);color:#fde047;border:1px solid rgba(234, 179, 8, 0.3)}
+.agent-pill-badge.is-bronze{background:rgba(148, 163, 184, 0.14);color:#cbd5e1;border:1px solid rgba(148, 163, 184, 0.25)}
+.agent-pill-badge.is-rating{background:rgba(250, 204, 21, 0.14);color:#fef08a;border:1px solid rgba(250, 204, 21, 0.25)}
+.agent-pill-badge.is-exact{background:rgba(34, 197, 94, 0.16);color:#86efac;border:1px solid rgba(34, 197, 94, 0.35)}
+.agent-pill-badge.is-relevant{background:rgba(59, 130, 246, 0.16);color:#93c5fd;border:1px solid rgba(59, 130, 246, 0.3)}
+.agent-pill-badge.is-general{background:rgba(100, 116, 139, 0.14);color:#94a3b8;border:1px solid rgba(100, 116, 139, 0.25)}
 .agent-copy-control{position:relative;display:inline-flex;flex:none;align-items:center;gap:8px;max-width:100%;font-size:11px}
 .agent-copy-control>button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:28px;padding:4px 7px;border:0;border-radius:6px;background:transparent;color:#a2a8b4;font:inherit;white-space:nowrap;cursor:pointer}
-.agent-copy-control>button:hover{background:#ffffff08;color:#eef0f5}
+.agent-copy-control>button:hover{background:transparent;color:#eef0f5}
 .agent-copy-control>button:focus-visible{outline:2px solid #9bb7e2;outline-offset:2px}
 .agent-copy-announcement{position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap!important}
 .agent-copy-error{color:#e49a92;font-size:11px;line-height:1.5;white-space:normal}
@@ -39,15 +82,123 @@
 .agent-report-heading:hover .agent-copy-control,.agent-report-table-block:hover .agent-copy-control,.agent-code-block:hover .agent-copy-control,
 .agent-copy-control:focus-within,.agent-copy-control[data-feedback="copied"],.agent-copy-control[data-feedback="failed"]{opacity:1}
 .agent-report-heading .agent-copy-error,.agent-report-table-toolbar .agent-copy-error,.agent-code-toolbar .agent-copy-error{position:absolute;right:0;top:100%;z-index:1;width:220px;padding:6px 9px;border-radius:6px;background:#252830}
-.agent-code-block{min-width:0;max-width:100%;margin:12px 0 20px;overflow:hidden;border:1px solid #3a3e47;border-radius:10px;background:#141516}
-.agent-code-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 12px;border-bottom:1px solid #ffffff10;color:#a2a8b4;font-size:11px}
-.agent-code-block pre{max-width:100%;overflow:auto;margin:0;padding:16px;font:12px/1.65 Consolas,"Cascadia Code",monospace;color:#dde1ea;white-space:pre;overflow-wrap:normal;overscroll-behavior:contain;scrollbar-color:#586272 #191b1f;scrollbar-width:thin}
-.agent-code-block pre::-webkit-scrollbar{width:10px;height:10px}
-.agent-code-block pre::-webkit-scrollbar-track{border-radius:999px;background:#191b1f}
-.agent-code-block pre::-webkit-scrollbar-thumb{min-width:28px;border:2px solid #191b1f;border-radius:999px;background:linear-gradient(90deg,#596271,#778394);background-clip:padding-box}
-.agent-code-block pre::-webkit-scrollbar-thumb:hover{background:linear-gradient(90deg,#77869a,#9aa9bb);background-clip:padding-box}
-.agent-code-block pre::-webkit-scrollbar-button{display:none;width:0;height:0}
-.agent-code-block pre::-webkit-scrollbar-corner{background:#191b1f}
+.agent-code-block {
+  min-width: 0;
+  max-width: 100%;
+  margin: 12px 0 20px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .08);
+  border-radius: 12px;
+  background: #0c0d10;
+  box-shadow: none;
+}
+.agent-code-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.025);
+  color: #94a3b8;
+  font-family: ui-monospace, "SF Mono", "Cascadia Code", "Fira Code", Menlo, Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  user-select: none;
+}
+.agent-code-toolbar span:first-child {
+  font-weight: 600;
+  color: #a1a1aa;
+  text-transform: lowercase;
+}
+.agent-code-block pre {
+  max-height: 480px;
+  margin: 0;
+  overflow: auto;
+  padding: 14px 16px;
+  color: #e2e8f0;
+  font: 12px / 1.65 ui-monospace, "SF Mono", "Cascadia Code", "Fira Code", Menlo, Consolas, monospace;
+  tab-size: 2;
+  overscroll-behavior: auto;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  scrollbar-width: thin;
+  background: #0c0d10;
+}
+.agent-code-block pre code {
+  display: block;
+  font: inherit;
+  color: inherit;
+  white-space: pre;
+}
+.agent-code-line {
+  display: inline;
+}
+.agent-code-block pre.is-virtualized code {
+  display: inline-block;
+  min-width: 100%;
+}
+.agent-code-block pre.is-virtualized .agent-code-line {
+  display: block;
+  height: 20px;
+  line-height: 20px;
+}
+.agent-code-spacer {
+  display: block;
+}
+.agent-code-block pre::-webkit-scrollbar { width: 8px; height: 8px; }
+.agent-code-block pre::-webkit-scrollbar-track { background: transparent; }
+.agent-code-block pre::-webkit-scrollbar-thumb { border-radius: 999px; background: rgba(255, 255, 255, 0.14); }
+.agent-code-block pre::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
+
+/* Syntax Highlighting Tokens */
+.agent-code-token-comment {
+  color: #64748b;
+  font-style: italic;
+}
+.agent-code-token-string {
+  color: #4ade80;
+}
+.agent-code-token-keyword {
+  color: #c084fc;
+  font-weight: 500;
+}
+.agent-code-token-control {
+  color: #f472b6;
+  font-weight: 500;
+}
+.agent-code-token-function {
+  color: #60a5fa;
+}
+.agent-code-token-type {
+  color: #38bdf8;
+}
+.agent-code-token-literal {
+  color: #f87171;
+}
+.agent-code-token-number {
+  color: #fb923c;
+}
+.agent-code-token-property {
+  color: #93c5fd;
+}
+.agent-code-token-key {
+  color: #38bdf8;
+}
+.agent-code-token-tag {
+  color: #f472b6;
+}
+.agent-code-token-attribute {
+  color: #c084fc;
+}
+.agent-code-token-entity {
+  color: #67e8f9;
+}
+.agent-code-token-operator {
+  color: #f472b6;
+}
+.agent-code-token-punctuation {
+  color: #94a3b8;
+}
 .agent-visual{min-width:0;max-width:100%;margin:12px 0 20px;border:1px solid #3a3e47;border-radius:10px;overflow:hidden;background:#191c22}
 .agent-visual-toolbar,.agent-visual-actions,.agent-visual-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .agent-visual-toolbar{justify-content:space-between;padding:8px 12px;border-bottom:1px solid #ffffff10;color:#b5bece;font-size:12px}
@@ -94,3 +245,409 @@
 .agent-access-single-body{padding:0 19px 17px}
 .agent-access-single-body .agent-report-prose{color:#c2c9d2;font-size:12px}
 @media(max-width:610px){.agent-access-report-head{padding:15px}.agent-access-summary{margin:0 14px}.agent-access-rows{padding:4px 8px 9px}.agent-access-row{flex-wrap:wrap;column-gap:7px}.agent-access-row strong{flex-basis:calc(100% - 27px)}.agent-access-state{max-width:none;margin-left:26px;text-align:left}.agent-access-row small{margin-left:auto}}
+
+/* Email and WhatsApp Draft Cards - Modern Linear / Vercel Glass Aesthetic */
+.agent-email-draft-card {
+    min-width: 0;
+    margin: 10px 0 12px;
+    overflow: hidden;
+    border-radius: 0px;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    transition: none;
+    transform: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    position: relative;
+}
+
+.agent-email-draft-card:hover,
+.agent-email-draft-card:not(.is-whatsapp):hover {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    transform: none;
+    transition: none;
+}
+
+.agent-email-draft-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 18px;
+  border-bottom: none;
+  background: transparent;
+}
+
+.agent-email-draft-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.agent-email-draft-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  border-radius: 10px;
+  background: rgba(212, 175, 55, 0.12);
+  color: #e5c158;
+  box-shadow: 0 0 14px -2px rgba(212, 175, 55, 0.25);
+}
+
+.agent-email-draft-eyebrow {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #d4af37;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.agent-email-draft-head h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #f4f4f5;
+  letter-spacing: -0.015em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-email-draft-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.agent-email-draft-badge {
+    flex: none;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    border: 1px solid rgb(49 50 52);
+    background: #28292b;
+    color: #f4f4f5;
+}
+
+.agent-email-draft-badge.is-warning {
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+.agent-draft-placeholder-notice {
+  color: #fbbf24;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.agent-draft-copy-btn {
+  display: inline-flex;
+}
+
+.agent-draft-copy-btn button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 0px 10px;
+    border-radius: 100px;
+    font-size: 11px;
+    font-weight: 500;
+    color: #f4f4f5;
+    background: #28292b;
+    border: 1px solid rgba(255, 255, 255, .09);
+    cursor: pointer;
+    transition: all .2s ease-out;
+}
+
+.agent-draft-copy-btn button:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  transform: none;
+}
+
+.agent-email-draft-meta {
+  padding: 10px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(0, 0, 0, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.agent-email-draft-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.agent-email-draft-label {
+  width: 55px;
+  flex: none;
+  color: #71717a;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.agent-email-draft-value {
+  color: #e4e4e7;
+  font-family: inherit;
+  word-break: break-all;
+}
+
+.agent-email-draft-body {
+  padding: 18px 20px;
+  background: transparent;
+}
+
+.agent-email-draft-content {
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: #f4f4f5;
+}
+
+.agent-email-draft-content p {
+  margin: 0 0 12px 0;
+}
+
+.agent-email-draft-content p:last-child {
+  margin-bottom: 0;
+}
+
+.agent-draft-footer {
+  padding: 10px 18px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.015);
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+  color: #a1a1aa;
+  font-size: 11.5px;
+  line-height: 1.5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.agent-draft-footer strong {
+  color: #fafafa;
+  font-weight: 600;
+}
+
+.agent-draft-footer span {
+  display: inline-block;
+  flex: 1 1 200px;
+}
+
+.agent-draft-approve-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6.5px;
+  min-height: 29px;
+  padding: 5px 14px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none;
+  user-select: none;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.18) 0%, rgba(184, 134, 11, 0.26) 100%);
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  color: #f3d98b;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.agent-draft-approve-btn:hover:not(:disabled) {
+  transform: none;
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.28) 0%, rgba(184, 134, 11, 0.38) 100%);
+  border-color: rgba(212, 175, 55, 0.65);
+  color: #fef08a;
+  box-shadow: 0 4px 14px rgba(212, 175, 55, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.agent-draft-approve-btn:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: 0 1px 4px rgba(212, 175, 55, 0.2);
+}
+
+.agent-draft-approve-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+
+
+/* WhatsApp Draft Variant */
+.agent-email-draft-card.is-whatsapp {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transform: none;
+  transition: none;
+}
+
+.agent-email-draft-card.is-whatsapp:hover {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  transform: none;
+}
+
+.agent-email-draft-card.is-whatsapp .agent-email-draft-icon {
+  border-color: rgba(37, 211, 102, 0.35);
+  background: rgba(37, 211, 102, 0.14);
+  color: #25d366;
+  box-shadow: 0 0 14px -2px rgba(37, 211, 102, 0.3);
+}
+
+.agent-email-draft-card.is-whatsapp .agent-email-draft-eyebrow {
+  color: #34d399;
+}
+
+.agent-email-draft-card.is-whatsapp .agent-email-draft-badge {
+  border-color: transparent;
+  background: #28292b;
+  color: #f2f2f3;
+}
+
+.agent-email-draft-card.is-whatsapp .agent-draft-copy-btn button {
+  background: #28292b;
+  border-color: transparent;
+  color: #f4f4f5;
+  border-radius: 100px;
+}
+
+.agent-email-draft-card.is-whatsapp .agent-draft-copy-btn button:hover {
+  background: #36373a;
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.agent-whatsapp-body {
+  padding: 0px 20px 0px;
+  background: transparent;
+}
+
+.agent-whatsapp-bubble {
+  position: relative;
+  max-width: 95%;
+  margin: 0 auto 0 0;
+  padding: 10px 17px 6px;
+  border-radius: 16px 16px 4px 16px;
+  background: #28292b;
+  border: 1px solid rgb(49 50 52);
+  box-shadow: none !important;
+  transition: none !important;
+}
+
+.agent-whatsapp-bubble:hover {
+  border-color: rgb(49 50 52) !important;
+  box-shadow: none !important;
+  background: #28292b !important;
+}
+
+.agent-whatsapp-bubble-content {
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: #f1f5f9;
+}
+
+.agent-whatsapp-bubble-content p {
+  margin: 0 0 10px 0;
+}
+
+.agent-whatsapp-bubble-content p:last-child {
+  margin-bottom: 0;
+}
+
+.agent-whatsapp-bubble-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 10.5px;
+  color: #6ee7b7;
+  opacity: 0.85;
+}
+
+.agent-whatsapp-bubble-tag {
+  font-size: 10px;
+  color: #a7f3d0;
+  letter-spacing: 0.02em;
+}
+
+.agent-whatsapp-bubble-checks {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.1em;
+  color: #38bdf8;
+}
+
+.agent-email-draft-card.is-whatsapp .agent-draft-footer {
+  border-top: none;
+  background: transparent;
+  padding: 8px 4px 4px 4px;
+}
+
+.agent-email-draft-card.is-whatsapp .agent-draft-approve-btn {
+  background: linear-gradient(135deg, rgba(37, 211, 102, 0.18) 0%, rgba(16, 185, 129, 0.28) 100%);
+  border: 1px solid rgba(37, 211, 102, 0.45);
+  color: #6ee7b7;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), 0 0 12px rgba(37, 211, 102, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.agent-email-draft-card.is-whatsapp .agent-draft-approve-btn:hover:not(:disabled) {
+  transform: translateY(-0.5px);
+  background: linear-gradient(135deg, rgba(37, 211, 102, 0.3) 0%, rgba(16, 185, 129, 0.44) 100%);
+  border-color: rgba(37, 211, 102, 0.7);
+  color: #a7f3d0;
+  box-shadow: 0 4px 16px rgba(37, 211, 102, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.agent-email-draft-card.is-whatsapp .agent-draft-approve-btn:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: 0 1px 4px rgba(37, 211, 102, 0.2);
+}
+
+.agent-email-draft-card.is-whatsapp .agent-draft-approve-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+

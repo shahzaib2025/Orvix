@@ -3,7 +3,7 @@ const {createCanvas}=require('@napi-rs/canvas');
 const {createImageStore}=require('../electron/agent/image-store.cjs');
 const {readVisualAsset}=require('../electron/agent/visual-asset.cjs');
 const {findVisualAssets,imageUrl,boundedBody}=require('../electron/agent/visual-asset-search.cjs');
-const {visualImages}=require('../electron/agent/visual-images.cjs');
+const {visualImages}=require('../electron/agent/image-store.cjs');
 const http=require('node:http');
 const {previewWebsite}=require('../electron/agent/preview-website.cjs');
 test('real mobile preview detects content clipped by its container without flagging hidden menus or intentional scrollers',async t=>{
@@ -28,6 +28,11 @@ test('issued screenshots can be inspected without opening internal folders; othe
  await assert.rejects(readVisualAsset({...options,taskId:'other'}),/outside workspace/);
  await assert.rejects(readVisualAsset({...options,file:path.join(path.dirname(ref.file),'invented.jpg')}),/outside workspace/);
  store.forget('owner');assert.equal(store.previewFor('owner',ref.file),null);
+ const [userRef]=store.save('owner','turn1',[{name:'electron_shot.png',mime:'image/png',data:createCanvas(4,4).toBuffer('image/png').toString('base64')}]);
+ assert.equal(userRef.userReference,true);
+ assert.equal((await readVisualAsset({...options,file:'electron_shot.png'})).images[0].file,userRef.file);
+ await assert.rejects(readVisualAsset({...options,taskId:'other',file:'electron_shot.png'}),/outside workspace/);
+ store.forget('owner');assert.equal(store.referenceFor('owner','electron_shot.png'),null);
 });
 test('asset search returns usable image evidence and source credits, filters unsupported licenses, bounds requests',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'orvix-asset-search-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

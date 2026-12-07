@@ -39,8 +39,24 @@
 .agent-file-pdf { padding: 16px; }
 .agent-file-pdf canvas { display: block; max-width: 100%; height: auto; margin: 16px auto; background: white; }
 .agent-file-pagination { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; font-size: 11px; }
-.agent-local-file-link { display: inline; padding: 1px 4px; border: 0; border-bottom: 1px solid #b5a68b66; border-radius: 3px; background: #b5a68b0c; color: #d9cdb9; font: inherit; text-align: inherit; text-decoration: none; cursor: pointer; overflow-wrap: anywhere; }
-.agent-local-file-link:hover { background: #b5a68b20; color: #f4e8d3; }
+.agent-local-file-link {
+    display: inline;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font: inherit !important;
+    text-align: inherit;
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer !important;
+    overflow-wrap: anywhere;
+    transition: color .16s ease;
+}
+.agent-local-file-link:hover {
+    background: none;
+    color: #f4e8d3;
+}
 .agent-local-file-link:focus-visible { outline: 2px solid #c9b893; outline-offset: 2px; }
 @media (max-width: 900px) {
   .agent-dashboard.file-panel-open:not(.changes-open) { grid-template-columns: minmax(0, 1fr); }

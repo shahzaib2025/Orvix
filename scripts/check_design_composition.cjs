@@ -27,6 +27,20 @@ test('rendered layout matches after retheming but distinguishes a different hero
   assert.equal((await page.evaluate(captureComposition)).hero.media,'vector');
 });
 
+test('motion signature captures text, SVG, canvas, clip and declared motion families', async t => {
+  const session = createPreviewSession(new AbortController().signal);
+  t.after(() => session.stop());
+  const browser = await session.get();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.setContent(`<main><section><h1>Motion</h1><p class="split-char">A</p><svg width="80" height="80"><path stroke-dasharray="10 10" d="M0 0 L10 10" /></svg><canvas width="20" height="20"></canvas><div style="clip-path: inset(0)">clipped</div><div data-motion="scramble, flip">declared</div></section></main>`);
+  const composition = await page.evaluate(captureComposition);
+  assert.equal(composition.motion.splits, 1);
+  assert.ok(composition.motion.draw >= 1);
+  assert.equal(composition.motion.canvas, 1);
+  assert.ok(composition.motion.clip >= 1);
+  assert.deepEqual(composition.motion.dataMotion, ['scramble', 'flip']);
+});
+
 test('rendered comparison cues match viewport sizes, rank actual geometry and omit unobserved/private material', () => {
   const composition={version:1,hero:{relationship:'text-left-media-right',media:'vector',text:{x:.1,width:.4,height:.25}},sections:[{purpose:'hero',layout:'columns',columns:2,groupCount:2,media:['vector']},{purpose:'process',layout:'grid',columns:3,groupCount:3,media:[]}]};
   const mobile={...composition,hero:{...composition.hero,relationship:'text-above-media'}};
@@ -84,7 +98,7 @@ test('observed structure reaches the existing comparison instead of treating an 
   const observed={version:1,views:[{width:1440,composition:{version:1,hero:{relationship:'overlapping',media:'vector',text:{}},sections:[{purpose:'hero',layout:'flow',media:[]}]}}]};
   let calls=0;
   const guard=createDesignDiversity({prior:[{taskId:'old',brief,observedComposition:observed}],signal:new AbortController().signal,compare:async prompt=>{
-    calls++;assert.match(prompt,/observedComposition/);assert.match(prompt,/overlapping/);
+    calls++;assert.match(prompt,/observed/);assert.match(prompt,/overlapping/);
     return {text:JSON.stringify({status:'distinct',summary:'Actual old layout differs from proposed split.'})};
   }});
   assert.equal((await guard.check(brief)).status,'distinct'); assert.equal(calls,1);

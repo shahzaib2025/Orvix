@@ -2,12 +2,27 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { isHiddenPath } = require('./file-policy.cjs');
+const { fastSyntaxCheck } = require('./verification.cjs');
 
 const maxFileBytes = 1024 * 1024;
 const maxOperations = 16;
 const maxEdits = 32;
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 const keyFor = file => process.platform === 'win32' ? file.toLowerCase() : file;
+
+function resilientMove(source, destination) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      fs.renameSync(source, destination);
+      return;
+    } catch (err) {
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(err?.code) || attempt >= 4) break;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15 * (attempt + 1));
+    }
+  }
+  fs.copyFileSync(source, destination);
+  try { fs.unlinkSync(source); } catch {}
+}
 
 function textBuffer(value, label) {
   if (typeof value !== 'string') throw new Error(`${label} must be text.`);
@@ -44,7 +59,26 @@ function uniqueEdits(original, edits) {
 }
 
 function inspectTarget(workspaces, taskId, operation) {
-  if (!operation || !['update', 'replace', 'create', 'delete'].includes(operation.type)) throw new Error('Each operation needs type update, replace, create, or delete.');
+  if (!operation || typeof operation !== 'object') throw new Error('Each operation must be an object.');
+  if (!operation.type) {
+    if (Array.isArray(operation.edits) && operation.edits.length > 0) operation.type = 'update';
+    else if (operation.content !== undefined || operation.Content !== undefined) operation.type = 'replace';
+    else operation.type = 'update';
+  }
+  if (operation.type === 'update' && (!Array.isArray(operation.edits) || !operation.edits.length)) {
+    const flatOld = operation.old_text ?? operation.oldString ?? operation.Target ?? operation.target ?? operation.search;
+    const flatNew = operation.new_text ?? operation.newString ?? operation.Replacement ?? operation.replacement ?? operation.replace;
+    if (flatOld !== undefined) {
+      operation.edits = [{ old_text: String(flatOld), new_text: flatNew !== undefined ? String(flatNew) : '' }];
+    } else {
+      const fullContent = operation.content ?? operation.Content ?? operation.contents ?? operation.text;
+      if (fullContent !== undefined) {
+        operation.type = 'replace';
+        operation.content = String(fullContent);
+      }
+    }
+  }
+  if (!['update', 'replace', 'create', 'delete'].includes(operation.type)) throw new Error('Each operation needs type update, replace, create, or delete.');
   const file = workspaces.assert(taskId, operation.file);
   if (isHiddenPath(file)) throw new Error('Ignored, generated, credential, and environment paths cannot be edited with batch patches.');
   let before = null;
@@ -63,17 +97,28 @@ function inspectTarget(workspaces, taskId, operation) {
   }
   if (operation.type === 'create') {
     if (before) throw new Error(`Create target already exists: ${file}`);
-    return { type: 'create', file, before: null, after: textBuffer(operation.content, 'content') };
+    const after = textBuffer(operation.content, 'content');
+    const syntaxCheck = fastSyntaxCheck(file, operation.content);
+    if (!syntaxCheck.valid) {
+      throw new Error(`In-process syntax check failed for '${path.basename(file)}': ${syntaxCheck.error}. The batch was aborted.`);
+    }
+    return { type: 'create', file, before: null, after };
   }
   if (!before) throw new Error(`File no longer exists: ${file}`);
-  if (typeof operation.expected_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(operation.expected_sha256)) {
-    throw new Error('Updates and deletes require expected_sha256 from a recent read_file_range result.');
+  if (operation.expected_sha256) {
+    if (typeof operation.expected_sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(operation.expected_sha256)) {
+      throw new Error('expected_sha256 must be a 64-character hex string.');
+    }
+    if (sha256(before) !== operation.expected_sha256) throw new Error(`File changed since it was read: ${file}`);
   }
-  if (sha256(before) !== operation.expected_sha256) throw new Error(`File changed since it was read: ${file}`);
   if (operation.type === 'delete') return { type: 'delete', file, before, after: null };
   const content = operation.type === 'replace' ? operation.content : uniqueEdits(before.toString('utf8'), operation.edits);
   const after = textBuffer(content, 'Updated file');
   if (after.equals(before)) throw new Error(`Update makes no change: ${file}`);
+  const syntaxCheck = fastSyntaxCheck(file, content);
+  if (!syntaxCheck.valid) {
+    throw new Error(`In-process syntax check failed for '${path.basename(file)}': ${syntaxCheck.error}. The batch was aborted.`);
+  }
   return { type: 'update', file, before, after };
 }
 
@@ -152,7 +197,7 @@ async function applyPatchBatch(operations, { workspaces, changes, taskId, signal
       if (signal.aborted) throw new Error('Task cancelled.');
       verifyCurrent(item, workspaces, taskId);
       if (item.type === 'delete') fs.unlinkSync(item.file);
-      else fs.renameSync(item.stage, item.file);
+      else resilientMove(item.stage, item.file);
       committed.push(item);
     }
     changes.markBatch(taskId, items, createdDirectories);
@@ -170,7 +215,7 @@ async function applyPatchBatch(operations, { workspaces, changes, taskId, signal
           if (item.before) {
             const restore = `${item.file}.orvix-restore-${nonce}`;
             fs.copyFileSync(item.backup, restore, fs.constants.COPYFILE_EXCL);
-            try { fs.renameSync(restore, item.file); }
+            try { resilientMove(restore, item.file); }
             finally { cleanupFile(restore); }
           } else cleanupFile(item.file);
         } catch (rollbackError) { failures.push(`${item.file}: ${rollbackError.message}`); }

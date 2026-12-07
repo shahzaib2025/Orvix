@@ -61,7 +61,7 @@ async function main() {
           filebarHeight: filebar.getBoundingClientRect().height, filebarOverflows: filebar.scrollWidth > filebar.clientWidth + 1, narrow: h.width <= 760,
           toolsAligned: Math.abs((view.top + view.bottom) / 2 - (fileActions.top + fileActions.bottom) / 2) < 1 };
       });
-      assert.equal(bounds.height, 44); assert.equal(bounds.overflows, false); assert.equal(bounds.overlaps, false); assert.equal(bounds.actionsOutside, false);
+      assert.equal(bounds.height, 35); assert.equal(bounds.overflows, false); assert.equal(bounds.overlaps, false); assert.equal(bounds.actionsOutside, false);
       assert.equal(bounds.filebarOverflows, false); assert.ok(bounds.filebarHeight <= (bounds.narrow ? 76 : 44), 'path and tools use at most two compact rows');
       assert.equal(bounds.toolsAligned, true, 'file actions stay aligned with the view switch');
     };
@@ -70,13 +70,13 @@ async function main() {
       const directory = path.resolve(process.env.ORVIX_UI_SCREENSHOT_DIR); fs.mkdirSync(directory, { recursive: true });
       await panel.screenshot({ path: path.join(directory, name + '.png') });
     };
-    assert.equal(await more.isVisible(), false);
-    assert.equal(await page.getByRole('button', { name: 'Dock changes on left', exact: true }).isVisible(), true);
+    assert.equal(await more.isVisible(), true, 'the actions menu is the only secondary-action affordance at every width');
+    assert.equal(await page.locator('.agent-changes-actions > button:not(.agent-changes-close):visible').count(), 0, 'only close stays outside the actions menu');
     await checkGeometry(); await screenshot('header-wide');
 
     for (const width of [760, 640, 570, 480, 420, 320, 280]) {
       await resize(width); await more.waitFor({ state: 'visible' }); await checkGeometry();
-      assert.equal(await page.locator('.agent-changes-actions > button:not(.agent-changes-close):visible').count(), 0, 'secondary actions are consolidated before tabs get crowded');
+      assert.equal(await page.locator('.agent-changes-actions > button:not(.agent-changes-close):visible').count(), 0, 'secondary actions stay consolidated inside the actions menu');
       assert.equal(await page.getByRole('button', { name: 'Close changes', exact: true }).isVisible(), true);
     }
     const fileMore = page.getByLabel('More file actions', {exact:true}), fileMenu = page.locator('.agent-file-actions-overflow .agent-changes-overflow-menu');
@@ -115,8 +115,10 @@ async function main() {
     await more.click(); await resize(960); await page.waitForFunction(() => !document.querySelector('.agent-changes-overflow').open);
     await resize(640); assert.equal(await details.getAttribute('open'), null, 'resizing back does not reopen a stale menu');
     await more.click(); await menu.getByRole('button', { name: 'Maximize pane', exact: true }).click();
-    await page.getByRole('button', { name: 'Restore split view', exact: true }).waitFor({ state: 'visible' });
-    await page.getByRole('button', { name: 'Restore split view', exact: true }).click(); await more.waitFor({ state: 'visible' });
+    await more.click(); await menu.getByRole('button', { name: 'Restore split view', exact: true }).waitFor({ state: 'visible' });
+    await menu.getByRole('button', { name: 'Restore split view', exact: true }).click();
+    await page.waitForFunction(() => !document.querySelector('.agent-changes-overflow').open);
+    await more.waitFor({ state: 'visible' });
 
     await more.click(); await menu.getByRole('button', { name: 'Open file…', exact: true }).click();
     await page.getByRole('dialog', { name: 'Open workspace file' }).waitFor();
@@ -130,7 +132,7 @@ async function main() {
     });
     assert.equal(await page.getByRole('button', { name: 'Open another workspace file', exact: true }).isVisible(), false);
     await screenshot('header-narrow');
-    await page.getByRole('button', { name: 'Open workspace file', exact: true }).click();
+    await more.click(); await menu.getByRole('button', { name: 'Open file…', exact: true }).click();
     const pickerBounds = await page.getByRole('dialog', { name: 'Open workspace file' }).boundingBox(), panelBounds = await panel.boundingBox();
     assert.ok(pickerBounds.x >= panelBounds.x && pickerBounds.x + pickerBounds.width <= panelBounds.x + panelBounds.width + 1, 'file picker stays within the narrow pane');
     await page.keyboard.press('Escape');
@@ -139,9 +141,10 @@ async function main() {
     assert.equal(await panel.evaluate(element => Math.round(element.getBoundingClientRect().width)), 48);
     await page.getByRole('button', { name: 'Restore changes pane', exact: true }).click(); await checkGeometry();
     await page.getByRole('tab', {name:'index.html'}).click();
+    assert.equal(await page.locator('.agent-file-actions .agent-file-restore-button').count(), 0, 'the filebar keeps no standalone per-file restore button');
     await fileMore.click(); await fileMenu.getByRole('button', {name:'Restore this file', exact:true}).click();
     await page.waitForFunction(() => window.fixture.confirmations === 1);
-    assert.deepEqual(await page.evaluate(() => window.fixture.actions.at(-1)), ['restore','fixture','~/Desktop/NASSIK-Plant-and-Pot/index.html']);
+    assert.deepEqual(await page.evaluate(() => window.fixture.actions.at(-1)), ['restore','fixture','C:/MockWorkspace/NASSIK-Plant-and-Pot/index.html']);
     await more.click(); await menu.getByRole('button', { name: 'Restore all changes', exact: true }).click();
     await page.waitForFunction(() => window.fixture.confirmations === 2 && window.fixture.actions.some(action => action[0] === 'restore' && action[2] === undefined));
     assert.equal(await details.getAttribute('open'), null);

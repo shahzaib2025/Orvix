@@ -31,6 +31,7 @@ import { thinkingCloseDisposition, thinkingToolTimeout, thinkingDirectoryResult,
 import { thinkingTraceSnapshot } from "./thinkingDiagnostics";
 
 export type ThinkingDepth = "LOW" | "MEDIUM" | "HIGH";
+export type FastThinkingDepth = "MINIMAL" | "LOW" | "MEDIUM" | "HIGH";
 export type VoiceStatus = "off" | "connecting" | "listening" | "responding" | "thinking" | "reconnecting" | "error";
 export type VoiceTranscript = { id: string; role: "user" | "assistant"; text: string; phase?: "progress" | "final"; delivery?: "complete" | "interrupted"; finalized?: boolean };
 export type VoiceProgress = { id: string; text: string; phase: "working" | "finding" | "waiting" };
@@ -193,6 +194,10 @@ export class ThinkingVoiceSession {
     this.callbacks.onStatus(status, detail);
   }
 
+  private thinkingStatusText() {
+    return this.sessionLanguage === "en" ? "Thinking..." : "ভাবছি...";
+  }
+
   private beginThinkingTurn(preserveWebSearchGuard = false) {
     this.thinkingInProgress = true;
     if (!preserveWebSearchGuard) {
@@ -210,7 +215,7 @@ export class ThinkingVoiceSession {
     this.lastServerActivityAt = Date.now();
     if (this.progressTimer !== undefined) window.clearTimeout(this.progressTimer);
     this.deferredIdle = false;
-    this.emitProgress("ভাবছি...", "waiting");
+    this.emitProgress(this.thinkingStatusText(), "waiting");
     this.scheduleProgressHeartbeat();
   }
 
@@ -233,7 +238,7 @@ export class ThinkingVoiceSession {
     if (!this.thinkingInProgress) return;
     const id = phase === "waiting" ? this.progressId : crypto.randomUUID();
     this.callbacks.onProgress?.({ id, text, phase });
-    if (text !== "ভাবছি...") window.orvixDesktop?.logLive?.("turn", "[ThinkingVoice] Visible progress", { phase, text });
+    if (text !== "ভাবছি..." && text !== "Thinking...") window.orvixDesktop?.logLive?.("turn", "[ThinkingVoice] Visible progress", { phase, text });
   }
 
   async start(microphone = true) {
@@ -1023,7 +1028,12 @@ export class ThinkingVoiceSession {
           if (this.stopped || generation !== this.generation || (id && this.cancelledToolCalls.has(id))) return { id, name, response: { status: "cancelled" } };
           bridge?.logLive?.("error", `[ThinkingVoice] Tool '${name}' error: ${errorMessage}`);
           this.trace("tool_failed", { id, name, message: errorMessage });
-          this.emitProgress(this.sessionLanguage === "en" ? "Checking next step..." : "পরবর্তী তথ্য যাচাই করছি...", "finding");
+          this.emitProgress(
+            this.sessionLanguage === "en"
+              ? `${name} could not complete; reviewing next step...`
+              : `${name} সম্পন্ন হয়নি; পরবর্তী ধাপ দেখছি...`,
+            "finding",
+          );
           return { id, name, response: { error: `Tool '${name}' could not complete: ${errorMessage}` } };
         }
       }).map(job => job.then(response => {
@@ -1045,7 +1055,7 @@ export class ThinkingVoiceSession {
         if (this.deferredIdle && !this.pendingToolResponse && !this.stopped) {
           this.handleMessage({ serverContent: { interactionStatus: "IDLE" } } as LiveServerMessage);
         } else if (this.thinkingInProgress && !this.pendingToolResponse && !this.stopped) {
-          this.emitProgress("ভাবছি...", "waiting");
+          this.emitProgress(this.thinkingStatusText(), "waiting");
         }
       }
     }

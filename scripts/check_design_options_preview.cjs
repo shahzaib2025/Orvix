@@ -109,7 +109,7 @@ async function main() {
     assert.match(await pane.locator('.agent-design-options-preview-selected').textContent(), /Selected for build/i, 'reading the other option never changes the build selection');
     await capture('03-option-b-preview.png');
 
-    await pane.getByRole('button', { name: 'Open workspace file' }).click();
+    await pane.getByRole('button', { name: 'Open another workspace file' }).click();
     await pane.getByRole('option', { name: /field-report\.md/ }).click();
     assert.equal(await pane.getByRole('button', { name: 'Changes', exact: true }).count(), 0, 'unchanged reports do not expose a Changes control');
     await pane.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -117,10 +117,11 @@ async function main() {
     assert.match(await pane.innerText(), /carefully formatted report preview/);
     await capture('04-markdown-preview.png');
     await pane.getByRole('button', { name: 'Code', exact: true }).click();
+    await pane.locator('.agent-source-line-number').first().waitFor();
     assert.ok(await pane.locator('.agent-source-line-number').count() >= 3, 'report Code view uses numbered read-only lines');
     await capture('05-markdown-code.png');
 
-    await pane.getByRole('button', { name: 'Open workspace file' }).click();
+    await pane.getByRole('button', { name: 'Open another workspace file' }).click();
     await pane.getByRole('option', { name: /index\.html/ }).click();
     assert.equal(await pane.getByRole('button', { name: 'Changes', exact: true }).count(), 1, 'changed files expose Changes');
     assert.equal(await pane.getByRole('button', { name: 'Preview', exact: true }).count(), 1, 'previewable changed files expose Preview');
@@ -135,7 +136,7 @@ async function main() {
     await page.waitForTimeout(300);
     await capture('06-html-preview.png');
 
-    await pane.getByRole('button', { name: 'Open workspace file' }).click();
+    await pane.getByRole('button', { name: 'Open another workspace file' }).click();
     await pane.getByRole('option', { name: /app\.js/ }).click();
     assert.equal(await pane.getByRole('button', { name: 'Changes', exact: true }).count(), 0, 'unchanged JavaScript exposes no Changes control');
     assert.equal(await pane.getByRole('button', { name: 'Preview', exact: true }).count(), 0, 'ordinary source files expose Code only');
@@ -143,7 +144,7 @@ async function main() {
     assert.match(await pane.locator('.agent-source-scroll').innerText(), /console\.log/);
     await capture('07-javascript-code.png');
 
-    await pane.getByRole('button', { name: 'Open workspace file' }).click();
+    await pane.getByRole('button', { name: 'Open another workspace file' }).click();
     await pane.getByRole('option', { name: /diagram\.svg/ }).click();
     assert.equal(await pane.getByRole('button', { name: 'Code', exact: true }).count(), 1, 'SVG remains available as source');
     assert.equal(await pane.getByRole('button', { name: 'Preview', exact: true }).count(), 1, 'SVG offers its visual Preview');
@@ -162,7 +163,8 @@ async function main() {
     assert.ok(geometry.width <= geometry.viewport, 'mobile page has no horizontal overflow');
     assert.ok(geometry.panel.left >= 0 && geometry.panel.right <= geometry.viewport + 1, 'the shared pane remains within the mobile viewport');
     await capture('09-mobile-option-preview.png');
-    await pane.getByRole('button', { name: 'Open workspace file' }).click();
+    await pane.locator('summary[aria-label="More changes actions"]').click();
+    await pane.getByRole('button', { name: 'Open file…' }).click();
     await pane.getByRole('option', { name: /index\.html/ }).click();
     assert.equal(await pane.getByRole('button', { name: 'Code', exact: true }).count(), 1, 'mobile changed files keep Code');
     assert.equal(await pane.getByRole('button', { name: 'Changes', exact: true }).count(), 1, 'mobile changed files keep Changes');
@@ -206,7 +208,7 @@ async function main() {
     await pane.getByRole('button', { name: 'Code', exact: true }).click();
     assert.match(await pane.locator('.agent-source-scroll').innerText(), /Selected layout blueprint/);
     await capture('13-completed-stream-code.png');
-    await pane.getByRole('button', { name: 'Open workspace file' }).click();
+    await pane.getByRole('button', { name: 'Open another workspace file' }).click();
     await pane.getByRole('option', { name: /app\.js/ }).click();
     await pane.locator('.agent-source-line-number').first().waitFor();
     await page.evaluate(text => window.fixture.updateOptions(text, false), finished + '\nOne final public note.');

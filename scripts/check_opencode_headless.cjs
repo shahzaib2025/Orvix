@@ -242,6 +242,12 @@ test('task workers receive the selected catalog context limit and replace only a
   assert.equal(first.closed, true);
   assert.equal(replacement.options.contextLimitTokens, 200000);
   assert.equal(replacement.directory, first.directory, 'the worker keeps the same task-specific database path');
+  const stepped = manager.forTask('step-task', models[0].id, undefined, 5);
+  assert.equal(stepped.options.steps, 5);
+  assert.equal(manager.forTask('step-task', models[0].id, undefined, undefined), stepped, 'an omitted limit retains the worker profile');
+  const resteped = manager.forTask('step-task', models[0].id, undefined, 6);
+  assert.equal(stepped.closed, true, 'a changed step limit replaces the idle worker');
+  assert.equal(resteped.options.steps, 6);
 });
 
 test('preparation failure does not claim readiness and a later explicit preparation can recover', async t => {
@@ -342,15 +348,49 @@ test('isolated runtime strips provider keys and disables background services', (
   assert.equal(env.OPENCODE_EXPERIMENTAL_DISABLE_FILEWATCHER, 'true');
   const config = isolatedConfig(); assert.equal(config.lsp, false); assert.equal(config.snapshot, false); assert.equal(config.share, 'disabled');
   assert.equal(config.agent.build.temperature, 0.7);
-  assert.equal(config.compaction.reserved, 20000, 'a 200K model retains a 10% compaction buffer');
-  assert.equal(isolatedConfig(0.7, 64000).compaction.reserved, 6400);
+  assert.equal(config.compaction.buffer, 20000, 'a 200K model compacts at 90% of its advertised window');
+  assert.equal(config.compaction.keep.tokens, 15000);
+  assert.equal(config.compaction.prune, undefined);
+  assert.equal(isolatedConfig(0.7, 64000).compaction.buffer, 6400, 'the buffer scales with the model window, not a fixed cap');
+  assert.equal(isolatedConfig(0.7, 500000).compaction.buffer, 50000, 'a 500K model keeps a 10% buffer');
+  assert.equal(isolatedConfig(0.7, 1000000).compaction.buffer, 100000, 'a 1M model keeps a 10% buffer');
   assert.equal(JSON.parse(env.OPENCODE_CONFIG_CONTENT).agent.build.temperature, 0.7);
-  assert.equal(JSON.parse(isolatedEnvironment('fixture', 'password', process.env, 0.7, 64000).OPENCODE_CONFIG_CONTENT).compaction.reserved, 6400);
+  assert.equal(JSON.parse(isolatedEnvironment('fixture', 'password', process.env, 0.7, 64000).OPENCODE_CONFIG_CONTENT).compaction.buffer, 6400);
   assert.equal(isolatedConfig(null).agent.build.temperature, undefined);
   assert.equal(config.agent.plan.temperature, undefined);
   for (const value of [-1, 1.1, NaN, '0.6']) assert.throws(() => isolatedConfig(value), /temperature/);
   assert.equal(config.permission.skill, 'deny');
-  assert.equal(config.agent.build.steps, undefined); assert.equal(config.agent.general.disable, true); assert.equal(config.agent.title.disable, true);
+  assert.equal(config.agent.build.steps, undefined);
+  for (const value of [1, 8]) assert.equal(isolatedConfig(undefined, 200000, value).agent.build.steps, value);
+  assert.equal(JSON.parse(isolatedEnvironment('fixture', 'password', process.env, 0.7, 200000, 8).OPENCODE_CONFIG_CONTENT).agent.build.steps, 8);
+  for (const value of [0, -1, 1.5, '8']) assert.throws(() => isolatedConfig(undefined, 200000, value), /positive integer/);
+  assert.equal(config.agent.general.disable, true); assert.equal(config.agent.title.disable, true);
+});
+test('tiered native permissions skip round-trips only for constant-decision tools', () => {
+  const { nativeSessionPermissions } = require('../electron/agent/opencode-headless.cjs');
+  const config = isolatedConfig();
+  // V1 runtime: no V2 `permissions` arrays anywhere.
+  assert.equal(config.permissions, undefined);
+  assert.equal(config.agent.orvix_review.permissions, undefined);
+  assert.equal(config.agent.orvix_conversation.permissions, undefined);
+  // Global fallback stays ask-all; reads/writes/shell/MCP still reach Orvix.
+  assert.equal(config.permission['*'], 'ask');
+  for (const tool of ['webfetch', 'websearch', 'question', 'todowrite']) assert.equal(config.permission[tool], 'allow', tool + ' must not prompt');
+  for (const tool of ['skill', 'task', 'lsp']) assert.equal(config.permission[tool], 'deny', tool + ' must not prompt');
+  // Evidence-only lanes deny natively instead of ask-then-reject.
+  assert.equal(config.agent.orvix_review.permission['*'], 'deny');
+  assert.equal(config.agent.orvix_conversation.permission['*'], 'deny');
+  // Builder sessions carry only V1-safe specific rules and no wildcard,
+  // so unlisted tools fall back to the global ask.
+  const session = nativeSessionPermissions();
+  assert.ok(!session.some(rule => rule.permission === '*'), 'session rules must not shadow the global ask fallback');
+  for (const tool of ['webfetch', 'websearch', 'question', 'todowrite']) {
+    const rule = session.find(rule => rule.permission === tool);
+    assert.equal(rule?.action, 'allow', tool + ' session rule');
+    assert.equal(rule?.pattern, '*');
+  }
+  for (const tool of ['skill', 'task', 'lsp']) assert.equal(session.find(rule => rule.permission === tool)?.action, 'deny', tool + ' session rule');
+  assert.equal(session.find(rule => rule.permission === 'doom_loop')?.action, 'allow', 'V2 parity disables the legacy V1 repeated-call guard');
 });
 test('catalog intersects live IDs with zero cost, tool capability and actual variants', () => {
   const base = { name: 'Fixture', cost: { input: 0, output: 0, cache: { read: 0, write: 0 } }, capabilities: { input: { text: true }, output: { text: true }, toolcall: true, temperature: true }, variants: { high: {}, low: {} }, limit: { context: 200000 } };
@@ -623,7 +663,7 @@ test('native pending brief arguments stream even when the tool status stays pend
     await send(raw);
     return { text: 'The two public options are drafted.', usage: {} };
   });
-  await f.run('Plan', 'Develop two website layout options only. Do not build.', { designProfile: 'medium' });
+  await f.run('Full access', 'Create a new full website. First develop two website layout options only.', { designProfile: 'medium' });
   assert.match(f.events.findLast(event => event.progressId === 'website-design-options').text, /Work Index/);
 });
 
@@ -631,8 +671,8 @@ test('native browser runtime probes stay available under None and shell failures
   const probe=fs.readFileSync(path.join(__dirname,'fixtures/browser-runtime-probe.ps1'),'utf8');
   const inventory=fs.readFileSync(path.join(__dirname,'fixtures/browser-existence-inventory.ps1'),'utf8');
   const f=agentFixture(t,async options=>{
-    assert.match(options.parts[0].text,/Managed browser verification is available in every design profile, including None/);
-    assert.match(options.parts[0].text,/command:"static"/);
+    assert.match(options.systemPrompt,/Managed browser verification is available in every design profile, including None/);
+    assert.match(options.systemPrompt,/command:"static"/);
     assert.equal(typeof options.visualTools,'function');
     assert.equal(await options.onPermission({permission:'bash',tool:{callID:'runtime-probe'},metadata:{command:probe}},options.directory),true);
     assert.equal(await options.onPermission({permission:'bash',tool:{callID:'inventory-probe'},metadata:{command:inventory}},options.directory),true);
@@ -651,7 +691,7 @@ test('native browser runtime probes stay available under None and shell failures
 
 test('native continue on HTML-only website edits retains the real browser and referenced-script checks under None', {timeout:60000}, async t=>{
   const f=agentFixture(t,async options=>{
-    assert.match(options.parts[0].text,/Managed browser verification is available/);
+    assert.match(options.systemPrompt,/Managed browser verification is available/);
     assert.equal(await options.onPermission({permission:'write',patterns:[path.join(f.project,'index.html')]},options.directory),true);
     fs.appendFileSync(path.join(f.project,'index.html'),'\n<!-- repaired markup -->');
     const bridge=await options.visualTools({acceptsImages:true,signal:options.signal});
@@ -692,10 +732,10 @@ test('native continuation preserves visual tools from conversation while unrelat
       try {
         const response=await fetch(bridge.config.url,{method:'POST',headers:{...bridge.config.headers,'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})});
         const names=(await response.json()).result.tools.map(tool=>tool.name);
-        assert.equal(names.includes('preview_website'),scenario.expected);
-        assert.equal(names.includes('start_preview_server'),scenario.expected);
+        assert.equal(names.includes('preview'),scenario.expected);
+        assert.equal(names.includes('preview_server'),scenario.expected);
         assert.equal(names.includes('set_design_brief'),false);
-        assert.equal(options.parts[0].text.includes('Managed browser verification is available'),scenario.expected);
+        assert.equal(options.systemPrompt.includes('Managed browser verification is available'),scenario.expected);
       } finally {await bridge.close();}
       return {text:'Inspected available capabilities.',usage:null};
     });
@@ -706,7 +746,7 @@ test('native continuation preserves visual tools from conversation while unrelat
 
 test('native recovery restores steering, exact skills and compaction state without granting writes', async t => {
   let attempt = 0, saved;
-  const prompt = 'Find the bug in probe.txt; do not edit anything.';
+  const prompt = 'Find the bug in probe.txt; do not edit anything. Follow the bug_repair skill.';
   const steering = 'Diagnose the bug in probe.txt; do not edit anything. Focus on the original failure.';
   const f = agentFixture(t, async options => {
     if (++attempt === 1) {
@@ -725,11 +765,11 @@ test('native recovery restores steering, exact skills and compaction state witho
     return { text: 'Read-only diagnosis context retained; no changes made.', usage: null };
   });
   await assert.rejects(f.run('Full access', prompt, { designProfile: 'none' }), /Interrupted fixture/);
-  const reads = f.events.filter(event => event.type === 'tool' && event.name === 'read_agent_skill' && event.phase === 'completed').length;
+  const reads = f.events.filter(event => event.type === 'tool' && event.name === 'read_skill' && event.phase === 'completed').length;
   await f.run('Full access', prompt, { designProfile: 'none', resume: true });
-  assert.equal(f.events.filter(event => event.type === 'tool' && event.name === 'read_agent_skill' && event.phase === 'completed').length, reads);
+  assert.equal(f.events.filter(event => event.type === 'tool' && event.name === 'read_skill' && event.phase === 'completed').length, reads);
   assert.ok(f.events.some(event => event.type === 'context' && event.compactions === 1));
-  assert.equal(f.engine.taskMemory.read('native-fixture').latestRequest, steering);
+  assert.ok(f.engine.taskMemory.read('native-fixture').latestRequest.includes(steering));
   assert.equal(fs.readFileSync(path.join(f.project, 'probe.txt'), 'utf8'), 'before');
 });
 test('Desktop external access does not register the parent or bypass Controlled shell approval', async t => {
@@ -745,14 +785,13 @@ test('Desktop external access does not register the parent or bypass Controlled 
   await f.run('Controlled');
   assert.equal(f.events.filter(event => event.type === 'approval' && event.phase !== 'remove').length, 1);
 });
-test('native coding run retries one acknowledgment and never marks a second acknowledgment complete', async t => {
+test('native coding acknowledgment ends the turn without a synthetic retry', async t => {
   let calls = 0;
-  const f = agentFixture(t, async options => { calls++; assert.match(options.parts[0].text, /"designProfile":"max"/); assert.doesNotMatch(options.parts[0].text, /DESIGN MAX/); assert.match(options.systemPrompt, /begin with one brief acknowledgment/); assert.match(options.systemPrompt, /Do not make a separate model call/); return { text: "Got it — I'll start now.", usage: null }; });
-  // Repair scope isolates acknowledgment retry from the fresh-site storyboard gate.
+  const f = agentFixture(t, async options => { calls++; assert.match(options.systemPrompt, /"designProfile":"max"/); assert.doesNotMatch(options.parts[0].text, /DESIGN MAX/); assert.match(options.systemPrompt, /begin with a brief statement of your plan/); return { text: "Got it - I'll start now.", usage: null }; });
   const result = await f.run('Full access', 'Fix an existing Three.js website in HTML, CSS, and JavaScript.', { designProfile: 'max' });
-  assert.equal(calls, 2);
-  assert.match(result.text, /have not started the requested changes/i);
-  assert.equal(f.engine.taskMemory.read('native-fixture').status, 'partial');
+  assert.equal(calls, 1);
+  assert.match(result.text, /Got it - I'll start now/);
+  assert.equal(f.engine.taskMemory.read('native-fixture').status, 'completed');
   assert.equal(result.changes.length, 0);
 });
 test('Plan blocks native writes and shell, permits reads, and needs no Zen key', async t => {
@@ -765,35 +804,30 @@ test('Plan blocks native writes and shell, permits reads, and needs no Zen key',
     assert.equal(await options.onPermission({ permission: 'read', patterns: ['probe.txt'] }, options.directory), true);
     return { text: 'Read-only research completed.', usage: null };
   });
-  const result = await f.run('Plan'); assert.equal(result.nativeOpenCode, true); assert.equal(result.verification.status, 'not_run'); assert.equal(f.events.some(event => event.type === 'approval'), false);
+  const result = await f.run('Plan'); assert.equal(result.nativeOpenCode, true); assert.equal(result.verification.status, 'not_needed'); assert.equal(f.events.some(event => event.type === 'approval'), false);
 });
 
-test('native coding can acknowledge before planning but cannot edit when acceptance coverage has a real gap', async t => {
+test('native coding starts without an automatic acceptance plan', async t => {
   let builderCalls = 0;
   let reviewCalls = 0;
-  const reviewNativeSession = async ({ purpose, prompt }) => {
+  const reviewNativeSession = async () => {
     reviewCalls++;
-    if (purpose === 'execution_requirements') return JSON.stringify({ requirements: [
-      { text: 'The new target folder exists.', verification_types: ['focused'] },
-      { text: 'The website files are inside the target folder.', verification_types: ['focused', 'user_flow'] },
-    ] });
-    const requirements = JSON.parse(/Requirements:\n([\s\S]*?)\nObserved project sources/.exec(prompt)[1]);
-    return JSON.stringify({ status: 'needs_revision', missingRequirements: [requirements[0].id], criteria: requirements.map((item, index) => ({ id: `native-gap-${index + 1}`, requirementId: item.id, description: item.text, observable: 'Inspect the requested target and its contents.', negativeCase: 'The requested output is missing.', method: 'observation' })), reason: 'The plan omits an observable check for the target folder.' });
+    return JSON.stringify({ status: 'needs_revision', missingRequirements: ['r-goal'], criteria: [], reason: 'No acceptance plan should be requested.' });
   };
   const f = agentFixture(t, async options => {
     builderCalls++;
-    assert.equal(reviewCalls, 0, 'the builder must start before independent planning');
+    assert.equal(reviewCalls, 0, 'the builder must not wait for independent planning');
     await options.onEvent({ type: 'message.updated', properties: { info: { id: 'opening', role: 'assistant' } } });
     await options.onEvent({ type: 'message.part.delta', properties: { messageID: 'opening', partID: 'opening-text', field: 'text', delta: 'I will inspect the project first.' } });
     assert.ok(f.events.some(event => event.progressKind === 'agent_update' && event.text.includes('inspect')));
-    assert.equal(await options.onPermission({ permission: 'write', patterns: [path.join(f.project, 'index.html')] }, f.project), false);
-    return { text: 'The change was blocked.', stoppedReason: 'permission_declined', usage: null };
+    assert.equal(await options.onPermission({ permission: 'write', patterns: [path.join(f.project, 'index.html')] }, f.project), true);
+    return { text: 'Started the requested website work.', usage: null };
   }, null, { reviewNativeSession });
   const result = await f.run('Full access', 'Create a website in a new folder.', { designProfile: 'none' });
   assert.equal(builderCalls, 1);
   assert.equal(result.changes.length, 0);
-  assert.match(result.text, /Acceptance coverage needs revision/);
-  assert.equal(f.engine.execution.read('native-fixture', 'turn-1').acceptance.status, 'needs_revision');
+  assert.equal(f.engine.execution.read('native-fixture', 'turn-1').acceptance, undefined);
+  assert.equal(reviewCalls, 0);
 });
 
 test('an earlier coding request does not cause planning for a later explanation', async t => {
@@ -1027,6 +1061,36 @@ test('failed native project checks return a partial report instead of a verified
   assert.equal(f.engine.taskMemory.read('native-fixture').status, 'partial');
 });
 
+test('a no-change native repair stops after one targeted attempt and reports the finding', async t => {
+  const f = nativeCheckFixture(t, 'console.log("Fixture assertion failed"); process.exit(9);');
+  const result = await f.run('Full access');
+  assert.equal(result.verification.status, 'failed');
+  const repairs = f.events.filter(event => event.type === 'activity' && /targeted repair attempt/i.test(event.message));
+  assert.equal(repairs.length, 1, 'a repair that changes no bytes must not be retried');
+  assert.match(result.text, /Repair stopped because the last attempt made no source change/i);
+  assert.match(result.text, /Fixture assertion failed/);
+});
+
+test('native targeted repair is capped even when every attempt changes files', async t => {
+  let runs = 0;
+  const f = agentFixture(t, async options => {
+    runs++;
+    assert.equal(await options.onPermission({ permission: 'write', patterns: ['probe.js'] }, options.directory), true);
+    const probe = path.join(f.project, 'probe.js');
+    fs.writeFileSync(probe, `module.exports = "attempt-${runs}";\n`);
+    return { text: `Attempted repair ${runs}.`, usage: null };
+  });
+  fs.writeFileSync(path.join(f.project, 'package.json'), JSON.stringify({ name: 'native-repair-cap-fixture', scripts: { test: 'node verify.cjs' } }));
+  fs.writeFileSync(path.join(f.project, 'verify.cjs'), 'console.log("Fixture assertion failed"); process.exit(9);');
+  fs.writeFileSync(path.join(f.project, 'probe.js'), 'module.exports = "initial";\n');
+  const result = await f.run('Full access');
+  assert.equal(result.verification.status, 'failed');
+  assert.equal(runs, 3, 'one builder run plus two targeted repair attempts');
+  const repairs = f.events.filter(event => event.type === 'activity' && /targeted repair attempt/i.test(event.message));
+  assert.equal(repairs.length, 2);
+  assert.match(result.text, /Repair stopped after the 2-attempt per-finding limit/i);
+});
+
 test('declining native verification in Controlled mode does not execute the check', async t => {
   const f = nativeCheckFixture(t, 'require("node:fs").writeFileSync("check-ran.txt", "ran");', event => event.verification ? false : 'host');
   const result = await f.run('Controlled'); assert.equal(result.verification.status, 'not_run');
@@ -1060,8 +1124,8 @@ test('native managed skills allow exact reads in each mode without workspace ind
   for (const mode of ['Plan','Controlled','Full access']) for (const designProfile of ['normal','medium','max']) {
     const f = agentFixture(t, async options => {
       const entries = skills.selectedSkills({ native:true, designProfile });
-      assert.match(options.parts[0].text, /Bundled topic skills/);
-      assert.match(options.parts[0].text, /Only use this task's recorded context and approved project files/);
+      assert.match(options.systemPrompt, /Bundled topic skills/);
+      assert.match(options.systemPrompt, /Only use this task's recorded context and approved project files/);
       assert.doesNotMatch(options.parts[0].text, /DESIGN MAX|WebGL is unavailable/);
       f.engine.workspaces.open = async () => { throw Error('Skill read must not open a workspace'); };
       f.engine.changes.register = async () => { throw Error('Skill read must not index a workspace'); };

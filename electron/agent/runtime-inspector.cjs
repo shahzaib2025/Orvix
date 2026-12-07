@@ -10,6 +10,21 @@ function executeReadOnly(file, args, signal) {
   });
 }
 const inside = (root, file) => { if (!file) return false; const rel = path.relative(root, file); return !rel || rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
+
+function sanitizeCommandLine(raw) {
+  if (!raw || typeof raw !== 'string') return raw;
+  return raw
+    .replace(/--field-trial-handle=[^\s]+/gi, '')
+    .replace(/--mojo-platform-channel-handle=[^\s]+/gi, '')
+    .replace(/--gpu-preferences=[^\s]+/gi, '')
+    .replace(/--crashpad-handler-pid=[^\s]+/gi, '')
+    .replace(/--shared-files=[^\s]+/gi, '')
+    .replace(/--device-scale-factor=[^\s]+/gi, '')
+    .replace(/--log-severity=[^\s]+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 function attachOwnership(processes, roots, managed) {
   const byId = new Map(processes.map(item => [item.pid, item]));
   return processes.map(item => {
@@ -19,10 +34,20 @@ function attachOwnership(processes, roots, managed) {
       const registered = managed.find(value => value.pid === current.pid && (!current.startedAt || Math.abs(current.startedAt - value.startedAt) < 30000));
       if (registered) { owner = registered; break; } current = byId.get(current.parentPid);
     }
-    const command = String(item.commandLine ?? '').toLowerCase().replaceAll('/', '\\');
+    const sanitizedCommand = sanitizeCommandLine(item.commandLine);
+    const command = String(sanitizedCommand ?? '').toLowerCase().replaceAll('/', '\\');
     const referencedRoot = roots.find(root => command.includes(root.toLowerCase().replaceAll('/', '\\')) || inside(root, item.cwd));
-    return { ...item, cwd: owner?.directory ?? item.cwd ?? null, cwdSource: owner ? 'managed launch or descendant' : item.cwd ? 'observed process cwd' : 'unavailable on this platform',
-      projectRoot: owner?.directory ?? referencedRoot ?? null, ownership: owner ? 'managed_preview' : referencedRoot ? 'project_reference_candidate' : 'unrelated_or_unknown' };
+    return {
+      pid: item.pid,
+      parentPid: item.parentPid,
+      name: item.name,
+      executable: item.executable,
+      commandLine: sanitizedCommand,
+      cwd: owner?.directory ?? item.cwd ?? null,
+      cwdSource: owner ? 'managed launch or descendant' : item.cwd ? 'observed process cwd' : 'unavailable on this platform',
+      projectRoot: owner?.directory ?? referencedRoot ?? null,
+      ownership: owner ? 'managed_preview' : referencedRoot ? 'project_reference_candidate' : 'unrelated_or_unknown'
+    };
   });
 }
 function createRuntimeInspector({ nativeSnapshot, browserSnapshot, collectProcesses, collectEnvironment, managed = () => [], appVersion = null } = {}) {
@@ -62,6 +87,6 @@ function createRuntimeInspector({ nativeSnapshot, browserSnapshot, collectProces
     return safeValue({ status: 'ok', observedAt: Date.now(), scope, rows: rows.slice(offset, offset + 60), total: rows.length, nextOffset: offset + 60 < rows.length ? offset + 60 : null,
       note: 'Command-line references are ownership candidates, not proof of cwd. A listening port does not prove application readiness. No process was modified.' });
   }
-  return { inspect };
+  return { inspect, sanitizeCommandLine };
 }
-module.exports = { createRuntimeInspector, attachOwnership };
+module.exports = { createRuntimeInspector, attachOwnership, sanitizeCommandLine };

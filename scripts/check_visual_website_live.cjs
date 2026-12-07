@@ -29,13 +29,13 @@ const save = () => fs.writeFileSync(path.join(root, 'result.json'), JSON.stringi
   timer = setTimeout(() => engine.cancel(taskId), 180000);
   const start = Date.now();
   const reply = await engine.run({ taskId, requestId: 'website-test-1', modelId: model.id, accessMode: 'Full access', accessModeVersion: 2,
-    messages: [{ role: 'user', content: `Test the existing local website in ${project}. Do not edit files, use shell/read tools, or create a new site. Use orvix_visual_start_preview_server with directory ${project} and command "node server.cjs". Get PREVIEW_URL from its output. Then use orvix_visual_preview_website with that URL, the same directory, full_page true, and workflow [{"action":"click","selector":"#reveal"},{"action":"assert","assertion":{"kind":"text","selector":"#status","expected":"Ready to explore"}}]. Keep the default desktop and mobile views. In your final answer describe the central geometric shape and its colours from the returned images, and the observed button result. Do not run more commands after preview.` }] });
+    messages: [{ role: 'user', content: `Test the existing local website in ${project}. Do not edit files, use shell/read tools, or create a new site. Use orvix_visual_preview_server with directory ${project} and command "node server.cjs". Get PREVIEW_URL from its output. Then use orvix_visual_preview with that URL, the same directory, full_page true, and workflow [{"action":"click","selector":"#reveal"},{"action":"assert","assertion":{"kind":"text","selector":"#status","expected":"Ready to explore"}}]. Keep the default desktop and mobile views. In your final answer describe the central geometric shape and its colours from the returned images, and the observed button result. Do not run more commands after preview.` }] });
   results.durationMs = Date.now() - start; results.reply = reply.text; results.usage = reply.usage;
   results.verification = reply.verification;
   results.tools = events.filter(event => event.type === 'tool' && event.phase === 'completed').map(event => ({ name: event.name, failed: event.failed, evidenceId: event.evidenceId }));
   save();
-  assert.ok(results.tools.some(tool => tool.name === 'orvix_visual_start_preview_server' && !tool.failed), 'Live model did not start the server with the new tool');
-  assert.ok(results.tools.some(tool => tool.name === 'orvix_visual_preview_website' && !tool.failed), 'Live model did not inspect the browser with the new tool');
+  assert.ok(results.tools.some(tool => tool.name === 'orvix_visual_preview_server' && !tool.failed), 'Live model did not start the server with the new tool');
+  assert.ok(results.tools.some(tool => tool.name === 'orvix_visual_preview' && !tool.failed), 'Live model did not inspect the browser with the new tool');
   const flow = reply.verification.checks.find(check => check.phase === 'user_flow' && !check.stale);
   assert.equal(flow?.status, 'passed', 'Live desktop/mobile interaction assertions did not pass');
   assert.match(reply.text, /diamond|rotated square/i); assert.match(reply.text, /orange/i); assert.match(reply.text, /teal|cyan|turquoise|blue.green|dark green/i);
@@ -43,7 +43,7 @@ const save = () => fs.writeFileSync(path.join(root, 'result.json'), JSON.stringi
   const views = JSON.parse(previewCheck.output);
   assert.equal(views.length, 2); assert.ok(views.every(view => view.capture.fullPage && view.workflow.status === 'passed'));
   results.checks.push('real native preview-server launch', 'desktop and mobile full-page screenshots delivered to a live vision model', 'click and explicit text-state assertions passed in both viewports', 'geometric shape identified from browser screenshots');
-  const startOutput = events.find(event => event.type === 'tool' && event.name === 'orvix_visual_start_preview_server' && event.phase === 'completed')?.output ?? '';
+  const startOutput = events.find(event => event.type === 'tool' && event.name === 'orvix_visual_preview_server' && event.phase === 'completed')?.output ?? '';
   const url = startOutput.match(/PREVIEW_URL=(http:\/\/127\.0\.0\.1:\d+)/)?.[1];
   assert.ok(url, 'Preview URL was not recorded');
   let stopped = false;

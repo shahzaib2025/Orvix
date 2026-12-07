@@ -46,6 +46,7 @@ namespace PcMonitorTest {
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr handle);
     [DllImport("user32.dll")] static extern uint SendInput(uint count, INPUT[] inputs, int size);
     [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public INPUTUNION data; }
     [StructLayout(LayoutKind.Explicit)] struct INPUTUNION { [FieldOffset(0)] public MOUSE mouse; [FieldOffset(0)] public KEY key; }
@@ -79,25 +80,39 @@ namespace PcMonitorTest {
       if (target == "" || target == "current") return GetForegroundWindow().ToInt64();
       var matches = windows.Where(w => w.App.Equals(target, StringComparison.OrdinalIgnoreCase) || w.Title.Equals(target, StringComparison.OrdinalIgnoreCase)).ToList();
       if (matches.Count == 0) matches = windows.Where(w => w.App.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0 || w.Title.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-      if (matches.Count != 1) throw new Exception(matches.Count > 1 ? "ambiguous_target" : "unavailable");
-      return matches[0].Handle;
+      if (matches.Count == 0) throw new Exception("unavailable");
+      if (matches.Count == 1) return matches[0].Handle;
+      // UWP applications often leave a minimized ApplicationFrameWindow behind
+      // while the active window is a second frame with the same title. Prefer
+      // the active, non-minimized frame instead of treating that as ambiguous.
+      var active = matches.FirstOrDefault(w => w.Active && !String.Equals(w.State, "minimized", StringComparison.OrdinalIgnoreCase));
+      if (active != null) return active.Handle;
+      var usable = matches.Where(w => !String.Equals(w.State, "minimized", StringComparison.OrdinalIgnoreCase)).ToList();
+      if (usable.Count == 1) return usable[0].Handle;
+      throw new Exception("ambiguous_target");
     }
     static string WindowRef(long window) { return Session + ":window:" + generation + ":" + window; }
     static object WindowInfo(WindowInfo window) { return new { @ref = WindowRef(window.Handle), app = window.App, title = window.Title, active = window.Active, state = window.State }; }
+    static bool FiniteRect(System.Windows.Rect bounds) {
+      return !Double.IsNaN(bounds.X) && !Double.IsNaN(bounds.Y)
+        && !Double.IsNaN(bounds.Width) && !Double.IsNaN(bounds.Height)
+        && !Double.IsInfinity(bounds.X) && !Double.IsInfinity(bounds.Y)
+        && !Double.IsInfinity(bounds.Width) && !Double.IsInfinity(bounds.Height)
+        && bounds.Width > 0 && bounds.Height > 0;
+    }
     static string Value(AutomationElement element) {
       object pattern;
-      if (element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) return ((ValuePattern)pattern).Current.Value;
-      if (element.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) return ((TextPattern)pattern).DocumentRange.GetText(8000);
-      return element.Current.Name;
+      if (element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) return ((ValuePattern)pattern).Current.Value ?? "";
+      if (element.TryGetCurrentPattern(TextPattern.Pattern, out pattern)) {
+        var text = ((TextPattern)pattern).DocumentRange.GetText(8000);
+        if (!String.IsNullOrWhiteSpace(text)) return text;
+      }
+      // Calculator and other XAML text surfaces expose their readable result
+      // through Name while TextPattern returns an empty range.
+      return element.Current.Name ?? "";
     }
-    static object Observe(Dictionary<string, object> input) {
-      if (!Interactive()) return Result("unsupported", "The interactive desktop is locked or secure.");
-      if (Text(input, "scope") == "apps") return new { status = "ok", apps = Apps(Text(input, "query")), verification = new { verified = true, evidence = "Registered applications and Start Menu shortcuts." } };
-      if (Text(input, "scope") == "windows") { generation++; Controls.Clear(); return new { status = "ok", observation = new { windows = WindowController.EnumerateVisibleWindows().Select(WindowInfo).ToArray(), generation, timestamp = DateTime.UtcNow.ToString("o") } }; }
-      long window = Window(input,true);
-      if (window == 0 || Elevated(window)) return Result("unsupported", "Elevated or inaccessible windows cannot be controlled.");
+    static List<object> ReadControls(long window) {
       var root = AutomationElement.FromHandle(new IntPtr(window));
-      generation++; Controls.Clear();
       var elements = new List<object>();
       var pending = new Queue<AutomationElement>(); pending.Enqueue(root);
       int visited = 0;
@@ -106,7 +121,8 @@ namespace PcMonitorTest {
         var element = pending.Dequeue();
         try {
           var current = element.Current;
-          if (!current.IsOffscreen && !current.IsPassword && current.IsControlElement) {
+          var bounds = current.BoundingRectangle;
+          if (!current.IsOffscreen && !current.IsPassword && current.IsControlElement && FiniteRect(bounds)) {
             var patterns = element.GetSupportedPatterns();
             var actions = new List<string>();
             if (patterns.Contains(InvokePattern.Pattern)) actions.Add("invoke");
@@ -116,17 +132,41 @@ namespace PcMonitorTest {
             if (patterns.Contains(ScrollPattern.Pattern)) actions.Add("scroll");
             actions.Add("click"); actions.Add("key");
             string reference = Session + ":control:" + generation + ":" + elements.Count;
-            Controls[reference] = new ControlRef { Element = element, Window = window, Generation = generation, RuntimeId = element.GetRuntimeId(), Bounds = current.BoundingRectangle };
-            var bounds = current.BoundingRectangle;
+            Controls[reference] = new ControlRef { Element = element, Window = window, Generation = generation, RuntimeId = element.GetRuntimeId(), Bounds = bounds };
             elements.Add(new { @ref = reference, name = current.Name, role = current.ControlType.ProgrammaticName.Replace("ControlType.", ""), automationId = current.AutomationId,
-              editable = actions.Contains("type"), enabled = current.IsEnabled, actions, value = actions.Contains("type") ? Value(element) : null,
+              editable = actions.Contains("type"), enabled = current.IsEnabled, actions,
+              value = actions.Contains("type") || current.ControlType == ControlType.Text ? Value(element) : null,
               rect = new { x = bounds.X, y = bounds.Y, width = bounds.Width, height = bounds.Height } });
           }
           var child = TreeWalker.ControlViewWalker.GetFirstChild(element);
           for (int count=0; child != null && count++ < 200; child = TreeWalker.ControlViewWalker.GetNextSibling(child)) pending.Enqueue(child);
         } catch (ElementNotAvailableException) { }
       }
+      return elements;
+    }
+    static object Observe(Dictionary<string, object> input) {
+      if (!Interactive()) return Result("unsupported", "The interactive desktop is locked or secure.");
+      if (Text(input, "scope") == "apps") return new { status = "ok", apps = Apps(Text(input, "query")), verification = new { verified = true, evidence = "Registered applications and Start Menu shortcuts." } };
+      if (Text(input, "scope") == "windows") { generation++; Controls.Clear(); return new { status = "ok", observation = new { windows = WindowController.EnumerateVisibleWindows().Select(WindowInfo).ToArray(), generation, timestamp = DateTime.UtcNow.ToString("o") } }; }
+      long window = Window(input,true);
+      if (window == 0 || Elevated(window)) return Result("unsupported", "Elevated or inaccessible windows cannot be controlled.");
+      if (IsIconic(new IntPtr(window))) {
+        WindowController.ExecuteAction("restore", window, null, null);
+        Thread.Sleep(150);
+      }
+      generation++; Controls.Clear();
+      var elements = ReadControls(window);
+      // Some UWP windows expose no controls until they are foregrounded.
+      // Retry once after focusing rather than reporting an empty app.
+      if (elements.Count == 0 && GetForegroundWindow().ToInt64() != window) {
+        WindowController.ExecuteAction("focus", window, null, null);
+        Thread.Sleep(200);
+        generation++; Controls.Clear();
+        elements = ReadControls(window);
+      }
+      if (elements.Count == 0) return Result("unsupported", "The window exposes no accessible controls. Restore or focus it, or use a supported application.");
       var rectangle = AutomationElement.FromHandle(new IntPtr(window)).Current.BoundingRectangle;
+      if (!FiniteRect(rectangle)) return Result("unsupported", "The window bounds are unavailable.");
       object screenshot = null;
       if (Flag(input, "screenshot")) {
         if (GetForegroundWindow().ToInt64() != window) return Result("unsupported", "Bring the window to the front before requesting its screenshot.");

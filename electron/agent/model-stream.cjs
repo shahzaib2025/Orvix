@@ -1,7 +1,7 @@
 const maxStreamBytes = 8 * 1024 * 1024;
-const { streamProgress } = require('./provider-progress.cjs');
+const { streamProgress, isPlaceholderReasoning } = require('./provider-progress.cjs');
 
-async function readEvents(response, onEvent) {
+async function readEvents(response, onEvent, onChunk) {
   if (!response.body) throw new Error('Model returned an empty stream.');
   const decoder = new TextDecoder();
   let buffer = '';
@@ -16,6 +16,7 @@ async function readEvents(response, onEvent) {
     onEvent(parsed);
   };
   for await (const chunk of response.body) {
+    onChunk?.();
     received += chunk.byteLength;
     if (received > maxStreamBytes) throw new Error('Model stream exceeded the 8 MB response limit.');
     buffer += decoder.decode(chunk, { stream: true });
@@ -56,6 +57,83 @@ function chatCollector(onText, onProgress, onToolInput) {
   const reasoningDetails = new Map();
   let usage = null;
   let complete = false;
+  let pendingTagCarry = '';
+  let activeThoughtTag = null;
+  let inlineThoughtIndex = 0;
+  let inlineThoughtBuffer = '';
+  const OPEN_TAG_RE = /<(think|thought|thinking)>/i;
+
+  function emitVisible(chunkText) {
+    if (!chunkText) return;
+    message.content += chunkText;
+    onText(chunkText);
+  }
+
+  function processContentChunk(rawChunk) {
+    if (!rawChunk) return;
+    let remaining = pendingTagCarry + rawChunk;
+    pendingTagCarry = '';
+
+    while (remaining.length > 0) {
+      if (activeThoughtTag) {
+        const closeToken = `</${activeThoughtTag}>`;
+        const lowerRemaining = remaining.toLowerCase();
+        const closeIdx = lowerRemaining.indexOf(closeToken.toLowerCase());
+        if (closeIdx >= 0) {
+          const inner = remaining.slice(0, closeIdx);
+          if (inner) {
+            inlineThoughtBuffer += inner;
+            onProgress?.({ kind: 'provider_reasoning', id: `inline-thought-${inlineThoughtIndex}`, phase: 'delta', text: inner });
+          }
+          const fullThought = inlineThoughtBuffer.trim();
+          if (fullThought && !isPlaceholderReasoning(fullThought)) {
+            onProgress?.({ kind: 'provider_reasoning', id: `inline-thought-${inlineThoughtIndex}`, phase: 'complete', text: fullThought });
+          } else {
+            onProgress?.({ kind: 'provider_reasoning', id: `inline-thought-${inlineThoughtIndex}`, phase: 'remove' });
+          }
+          activeThoughtTag = null;
+          inlineThoughtBuffer = '';
+          remaining = remaining.slice(closeIdx + closeToken.length).replace(/^\s*\n/, '');
+          continue;
+        }
+        const partialIdx = remaining.lastIndexOf('<');
+        if (partialIdx >= 0 && remaining.length - partialIdx <= closeToken.length) {
+          const safe = remaining.slice(0, partialIdx);
+          if (safe) {
+            inlineThoughtBuffer += safe;
+            onProgress?.({ kind: 'provider_reasoning', id: `inline-thought-${inlineThoughtIndex}`, phase: 'delta', text: safe });
+          }
+          pendingTagCarry = remaining.slice(partialIdx);
+          remaining = '';
+          break;
+        }
+        inlineThoughtBuffer += remaining;
+        onProgress?.({ kind: 'provider_reasoning', id: `inline-thought-${inlineThoughtIndex}`, phase: 'delta', text: remaining });
+        remaining = '';
+      } else {
+        const openMatch = OPEN_TAG_RE.exec(remaining);
+        if (openMatch) {
+          const before = remaining.slice(0, openMatch.index);
+          emitVisible(before);
+          activeThoughtTag = openMatch[1];
+          inlineThoughtIndex += 1;
+          inlineThoughtBuffer = '';
+          remaining = remaining.slice(openMatch.index + openMatch[0].length);
+          continue;
+        }
+        const partialIdx = remaining.lastIndexOf('<');
+        if (partialIdx >= 0 && remaining.length - partialIdx <= 10) {
+          emitVisible(remaining.slice(0, partialIdx));
+          pendingTagCarry = remaining.slice(partialIdx);
+          remaining = '';
+          break;
+        }
+        emitVisible(remaining);
+        remaining = '';
+      }
+    }
+  }
+
   return {
     event(chunk) {
       const progress = streamProgress('chat', chunk);
@@ -66,7 +144,7 @@ function chatCollector(onText, onProgress, onToolInput) {
       if (chunk.choices?.[0]?.finish_reason) complete = true;
       if (!delta) return;
       const text = textContent(delta.content);
-      if (text) { message.content += text; onText(text); }
+      if (text) processContentChunk(text);
       const reasoning = delta.reasoning_content ?? delta.reasoning;
       if (typeof reasoning === 'string') message.reasoning_content = (message.reasoning_content ?? '') + reasoning;
       for (const detail of delta.reasoning_details ?? []) {
@@ -93,6 +171,26 @@ function chatCollector(onText, onProgress, onToolInput) {
     },
     result() {
       if (!complete) throw new Error('Model stream ended before its final message.');
+      if (pendingTagCarry) {
+        const tail = pendingTagCarry;
+        pendingTagCarry = '';
+        if (activeThoughtTag) {
+          inlineThoughtBuffer += tail;
+          onProgress?.({ kind: 'provider_reasoning', id: `inline-thought-${inlineThoughtIndex}`, phase: 'delta', text: tail });
+        } else {
+          emitVisible(tail);
+        }
+      }
+      if (activeThoughtTag) {
+        const fullThought = inlineThoughtBuffer.trim();
+        if (fullThought && !isPlaceholderReasoning(fullThought)) {
+          onProgress?.({ kind: 'provider_reasoning', id: `inline-thought-${inlineThoughtIndex}`, phase: 'complete', text: fullThought });
+        } else {
+          onProgress?.({ kind: 'provider_reasoning', id: `inline-thought-${inlineThoughtIndex}`, phase: 'remove' });
+        }
+        activeThoughtTag = null;
+        inlineThoughtBuffer = '';
+      }
       return { raw: message, usage };
     },
   };
@@ -194,10 +292,10 @@ function messagesCollector(onText, onProgress, onToolInput) {
   };
 }
 
-async function collectStream(route, response, onText, onProgress, onToolInput) {
+async function collectStream(route, response, onText, onProgress, onToolInput, onChunk) {
   const collector = route === 'chat' ? chatCollector(onText, onProgress, onToolInput)
     : route === 'messages' ? messagesCollector(onText, onProgress, onToolInput) : responsesCollector(onText, onProgress, onToolInput);
-  await readEvents(response, event => collector.event(event));
+  await readEvents(response, event => collector.event(event), onChunk);
   return collector.result();
 }
 

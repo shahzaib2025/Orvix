@@ -52,9 +52,9 @@ export function fileWindowFromResult(name:string,result:Record<string,unknown>,p
     const w=result.window as FileWindow|undefined;
     if(w&&Number.isSafeInteger(w.handle)&&typeof w.identity==='string')return {...w,path:typeof result.path==='string'?result.path:previous?.path};
   }
-  if(name==='manage_window'&&result.handle===previous?.handle&&result.verification&&(result.verification as {verified?:boolean}).verified===true){
+  if(name==='manage_window'&&previous&&typeof result.handle==='number'&&result.handle===previous.handle&&result.verification&&(result.verification as {verified?:boolean}).verified===true){
     if(result.action==='close')return;
-    return {...previous!,state:({maximize:'maximized',minimize:'minimized',restore:'normal'} as Record<string,string>)[String(result.action)]||previous!.state};
+    return {...previous,state:({maximize:'maximized',minimize:'minimized',restore:'normal'} as Record<string,string>)[String(result.action)]||previous.state};
   }
 }
 export function fileResultText(result:Record<string,unknown>,language:'en'|'bn'){

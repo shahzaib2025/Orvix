@@ -90,7 +90,7 @@ async function runCase(item, profile, mode, repeat) {
       if (event.type === 'tool' || event.type === 'activity') {
         entry.events.push({ atMs: Date.now() - started, type: event.type, name: event.name, phase: event.phase, callId: event.callId, failed: event.failed, message: event.message, detail: event.detail, durationMs: event.durationMs, evidenceId: event.evidenceId });
         if (event.type === 'activity' || event.phase === 'completed') console.log(`${id} ${Math.round((Date.now() - started) / 1000)}s ${event.message ?? event.name}${event.failed ? ' FAILED' : ''}`);
-        if (event.phase === 'completed' && !event.failed && event.name?.includes('preview_website') && !entry.firstObservedPreviewMs) entry.firstObservedPreviewMs = Date.now() - started;
+        if (event.phase === 'completed' && !event.failed && event.name?.includes('preview') && !entry.firstObservedPreviewMs) entry.firstObservedPreviewMs = Date.now() - started;
         save();
       }
       if (event.type === 'approval') engine.decide(event.approvalId, false);

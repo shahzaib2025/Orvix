@@ -1,0 +1,8 @@
+#!/bin/sh
+# Blocks a commit if staged files contain something that looks like a live key.
+node scripts/check_secrets.cjs --staged || {
+  echo ""
+  echo "Commit blocked by the Orvix secret guard."
+  echo "Move the value to .env and rotate it if it was ever pushed."
+  exit 1
+}

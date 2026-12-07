@@ -421,7 +421,7 @@ export class FastVoiceSession {
     const { token, model, keyId, remainingKeys } = await bridge.createLiveToken("Fast", "LOW", {excludedKeyIds:[...this.quotaKeyIds]});
     if (this.stopped || generation !== this.generation) return;
 
-    const ai = new GoogleGenAI({ apiKey: token, httpOptions: { apiVersion: "v1alpha" } });
+    const ai = new GoogleGenAI({ apiKey: token, httpOptions: { apiVersion: "v1beta" } });
     const workSettings = await bridge.getFastSettings?.().catch(() => null);
     if (!this.conversationSettingsLoaded) {
       this.conversationRefinementEnabled = workSettings?.conversationRefinementEnabled === true;

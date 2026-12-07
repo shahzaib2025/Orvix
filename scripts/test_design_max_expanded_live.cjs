@@ -33,7 +33,7 @@ process.on('SIGINT', stop); process.on('SIGTERM', stop);
     if (event.type === 'tool' || event.type === 'activity') {
       const item = { atMs: Date.now() - started, type: event.type, name: event.name, phase: event.phase, failed: event.failed, message: event.message, output: event.output?.slice(0, 1600) };
       result.events.push(item);
-      if (event.type === 'tool' && event.phase === 'completed' && !event.failed && event.name?.includes('preview_website')) result.firstPreviewMs ??= item.atMs;
+      if (event.type === 'tool' && event.phase === 'completed' && !event.failed && event.name?.includes('preview')) result.firstPreviewMs ??= item.atMs;
       save();
       if (event.phase === 'completed' || event.type === 'activity') console.log(Math.round(item.atMs / 1000) + 's ' + (event.name ?? event.message) + (event.failed ? ' FAILED' : ''));
     }

@@ -22,16 +22,18 @@ async function checkWorkspaceUpgrade(page, send) {
   await page.evaluate(()=>{window.agentNavigation.workspaces=['C:/workspace'];window.agentNavigation.emit({type:'workspaces',roots:['C:/workspace']});});
   const prompt = page.getByRole('textbox',{name:'Agent prompt',exact:true});
   await prompt.fill('Keep my draft when switching layouts');
-  await page.getByRole('button',{name:'Open workspace files and changes',exact:true}).click();
-  await page.getByRole('button',{name:'Open workspace file',exact:true}).click();
+  await page.locator('summary[aria-label="More agent actions"]').click();
+  await page.getByRole('button',{name:'Workspace files and changes',exact:true}).click();
+  await page.getByRole('button',{name:'Open another workspace file',exact:true}).click();
   await page.getByRole('option',{name:/index.html/}).click();
   await page.locator('.agent-source-view').waitFor();
   await page.getByLabel('More changes actions',{exact:true}).click();
   await page.locator('.agent-changes-overflow-menu').getByRole('button',{name:'Maximize pane',exact:true}).click();
-  await page.getByRole('button',{name:'Restore split view',exact:true}).waitFor();
+  await page.getByLabel('More changes actions',{exact:true}).click();
+  await page.locator('.agent-changes-overflow-menu').getByRole('button',{name:'Restore split view',exact:true}).waitFor();
   await expectNoBar();
   await screenshot('workspace-code');
-  await page.getByRole('button',{name:'Restore split view',exact:true}).click();
+  await page.locator('.agent-changes-overflow-menu').getByRole('button',{name:'Restore split view',exact:true}).click();
   assert.equal(await page.locator('.agent-changes-panel [role="separator"]').count(),1);
   await closeChanges(); assert.equal(await prompt.inputValue(),'Keep my draft when switching layouts');
   assert.equal(await page.evaluate(()=>window.agentNavigation.runs.length),runsBefore,'pane controls never send model requests');
@@ -63,34 +65,37 @@ async function checkWorkspaceUpgrade(page, send) {
     window.agentNavigation.complete('Workspace edits are ready; the homepage flow needs attention.','a',{changes,turnReport:{changes,recordedAt:Date.now(),comparisonsLimited:false,verification:{status:'failed',reason:'Homepage navigation needs a fix',checks,executionPending:true,requirements:[{id:'r1',text:'Homepage works',status:'pending',verificationTypes:['user_flow'],evidenceIds:[]}]}}});
   });
   const card=page.getByRole('region',{name:'Task completion summary'}).last();
-  await card.getByText('Finished · review needed',{exact:true}).waitFor();
-  assert.match(await card.innerText(),/1 check passed/); assert.match(await card.innerText(),/1 failed/);
-  assert.match(await card.innerText(),/1 check needs a current result/); assert.match(await card.innerText(),/unfinished steps/); assert.match(await card.innerText(),/not yet verified/);
+  await card.scrollIntoViewIfNeeded();
+  await card.getByText('1 file changed',{exact:true}).waitFor();
+  await card.getByText('1 failed',{exact:true}).waitFor();
+  await card.locator('.agent-completion-lines').getByText('+22',{exact:true}).waitFor();
   await card.locator('.agent-completion-evidence > summary').click();
+  await card.getByText('Checks found issues',{exact:true}).waitFor();
   await card.getByRole('button',{name:/index.html/}).waitFor();
-  await card.getByRole('button',{name:'Review changes',exact:true}).click();
-  await page.getByRole('tab',{name:/index.html/}).waitFor();
-  await closeChanges(); await card.scrollIntoViewIfNeeded(); await screenshot('workspace-completion');
+  await card.scrollIntoViewIfNeeded(); await screenshot('workspace-completion');
   await card.getByRole('button',{name:/index.html/}).click();
   await page.getByTitle('Preview of index.html',{exact:true}).waitFor();
   assert.equal(await page.locator('.agent-changes-panel').count(),1,'file delivery opens the shared workspace pane');
   assert.equal(await page.locator('.agent-file-panel').count(),0,'file delivery does not create a second sidebar');
   await expectNoBar();
-  await page.getByRole('button',{name:'Open workspace file',exact:true}).click();
+  await page.getByRole('button',{name:'Open another workspace file',exact:true}).click();
   await page.getByRole('textbox',{name:'Search workspace files',exact:true}).fill('notes');
   await page.getByRole('option',{name:/notes.md/}).click();
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   await page.getByRole('heading',{name:'Preview notes',exact:true}).waitFor();
   await screenshot('workspace-preview');
   await page.getByRole('button',{name:'Close changes',exact:true}).click();
-  await card.getByRole('button',{name:'Continue in chat',exact:true}).click();
+  await prompt.focus();
   assert.equal(await prompt.evaluate(el=>el===document.activeElement),true);
   await send('Workspace successful check fixture');
   await page.evaluate(()=>{
     const checks=[{label:'Build',command:'npm run build',directory:'C:/workspace',status:'passed',output:'Built',durationMs:20,phase:'build'}];
     window.agentNavigation.complete('The recorded build passed.','a',{turnReport:{changes:[],recordedAt:Date.now(),comparisonsLimited:false,verification:{status:'passed',reason:'',checks}}});
   });
-  await page.getByRole('region',{name:'Task completion summary'}).last().getByText('Recorded checks passed',{exact:true}).waitFor();
+  const passCard = page.getByRole('region',{name:'Task completion summary'}).last();
+  await passCard.scrollIntoViewIfNeeded();
+  await passCard.locator('.agent-completion-evidence > summary').click();
+  await passCard.locator('.agent-verification').getByText('Checks passed',{exact:true}).waitFor();
   assert.equal(await page.locator('.agent-completion-card').last().getByText(/Completed fully/).count(),0);
   await expectNoBar();
   console.log('PASS: Workspace bar and layout buttons are removed; existing pane controls, questions, approvals, completion evidence and file previews still work at desktop/mobile sizes.');
@@ -256,14 +261,16 @@ async function main() {
       return;
     }
     if (process.env.ORVIX_SCORECARD_ONLY === '1') {
-      await page.getByRole('button', { name: 'Open workspace files and changes', exact: true }).click();
+      await page.locator('summary[aria-label="More agent actions"]').click();
+      await page.getByRole('button', { name: 'Workspace files and changes', exact: true }).click();
       const pane = page.locator('.agent-changes-panel');
       await pane.waitFor();
       await pane.getByRole('button', { name: 'Open workspace file', exact: true }).click();
       await pane.locator('.agent-workspace-file-results [role="option"]').first().waitFor();
       await pane.locator('.agent-workspace-file-results [role="option"]').first().click();
       await pane.locator('.agent-changes-filebar').waitFor();
-      await page.getByRole('button', { name: 'Coding run scorecard', exact: true }).click();
+      await page.locator('summary[aria-label="More agent actions"]').click();
+    await page.getByRole('button', { name: 'Coding run scorecard', exact: true }).click();
       const insightsTab = pane.getByRole('tab', { name: 'Run insights', exact: true });
       const scorecard = page.getByRole('region', { name: 'Coding run scorecard', exact: true });
       await scorecard.waitFor();
@@ -300,7 +307,8 @@ async function main() {
       await pane.getByRole('button', { name: 'Close Run Insights tab', exact: true }).click();
       await pane.locator('.agent-editor-tab.agent-insights-tab').waitFor({ state: 'detached' });
       await pane.locator('.agent-changes-filebar').waitFor();
-      await page.getByRole('button', { name: 'Coding run scorecard', exact: true }).click();
+      await page.locator('summary[aria-label="More agent actions"]').click();
+    await page.getByRole('button', { name: 'Coding run scorecard', exact: true }).click();
       await pane.locator('.agent-editor-tab.agent-insights-tab').waitFor();
       assert.equal(await pane.getByRole('tab', { name: 'Run insights', exact: true }).getAttribute('aria-selected'), 'true', 'toolbar action reopens a closed insights tab');
       await page.setViewportSize({ width: 430, height: 380 });
@@ -379,7 +387,7 @@ async function main() {
       await page.getByRole('button', { name: 'Send prompt', exact: true }).waitFor();
     }
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.getByTitle('Start a new agent task', { exact: true }).click();
+    await page.getByTitle(/^Start a new agent task/).click();
     await prompt.fill(longPrompt);
     await page.waitForFunction(() => document.querySelector('textarea[aria-label="Agent prompt"]').getBoundingClientRect().height >= 250);
     await prompt.press('Enter');
@@ -390,7 +398,8 @@ async function main() {
     if (process.env.ORVIX_COMPOSER_ONLY === '1') { console.log('PASS: Long drafts shrink after shortening, clearing, sending and queuing in normal/reduced motion and on the first message of a new chat.'); return; }
     await page.evaluate(tasks => { window.agentNavigation.tasks = tasks; localStorage.setItem('agentNavigationSnapshot', JSON.stringify(tasks)); localStorage.setItem('orvix.activeAgentTask', 'a'); }, composerTasks);
     await page.reload(); await nav('Agent'); await page.getByText('Initial reply a', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Configure provider keys', exact: true }).click();
+    await page.locator('summary[aria-label="More agent actions"]').click();
+    await page.getByRole('button', { name: 'Provider keys', exact: true }).click();
     const settings = page.getByRole('dialog', { name: 'Provider connections' });
     await settings.waitFor();
     const closeSettings = settings.getByRole('button', { name: 'Close provider settings', exact: true });
@@ -435,7 +444,7 @@ async function main() {
     await settings.getByRole('button', { name: 'Remove First project', exact: true }).click();
     await page.waitForFunction(() => document.querySelectorAll('.agent-provider-key-item').length === 1);
     await page.keyboard.press('Escape'); await settings.waitFor({ state: 'detached' });
-    assert.equal(await page.getByRole('button', { name: 'Configure provider keys', exact: true }).evaluate(element => element === document.activeElement), true, 'closing restores focus to the opener');
+    assert.equal(await page.locator('summary[aria-label="More agent actions"]').evaluate(element => element === document.activeElement), true, 'closing restores focus to the opener');
     await page.getByRole('button', {name:'Choose API provider',exact:true}).click();
     const apiMenu = page.getByRole('group',{name:'API providers',exact:true});
     await apiMenu.getByRole('button',{name:'Google',exact:true}).click();
@@ -450,10 +459,11 @@ async function main() {
     const designProfileMenu = page.getByRole('menu', { name: 'Choose website design profile', exact: true });
     await designProfileMenu.waitFor();
     assert.deepEqual(await designProfileMenu.getByRole('menuitemradio').allTextContents(), [
-      'NoneUse the model’s own judgment without automatic website skills or design reviews.',
-      'DefaultUse Orvix’s normal website design skill.',
-      'Design MediumAdd light motion and a more distinctive composition.',
-      'Design MAXUse expressive composition and a signature experience.',
+      'None',
+      'Default',
+      'Design Medium',
+      'Design App',
+      'Design MAX',
     ]);
     await designProfileMenu.getByRole('menuitemradio', { name: /^None/ }).click();
     assert.equal(await page.evaluate(() => localStorage.getItem('orvix.agentDesignProfile.v1')), 'none');
@@ -477,12 +487,12 @@ async function main() {
     await page.getByRole('button', { name: 'OpenCode', exact: true }).click();
     await page.getByRole('menu', { name: 'OpenCode models' }).waitFor();
     await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-    await page.getByText(/2 free models/).waitFor();
+    await page.getByText('2 free', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.agentNavigation.catalogRefreshes), 1);
     await page.getByText('1 models unavailable for this agent', { exact: true }).click();
     await page.getByText('Unavailable fixture', { exact: true }).waitFor();
-    await page.getByRole('menuitemradio', { name: 'New Free Fixture', exact: true }).hover();
-    await page.locator('.agent-thinking-panel-head strong').filter({ hasText: 'New Free Fixture' }).waitFor();
+    await page.getByRole('button', { name: /^Thinking level for New Free Fixture:/ }).click();
+    await page.locator('.agent-opencode-flyout-head strong').filter({ hasText: 'New Free Fixture' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'High', exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Low', exact: true }).click();
     await send('hi');
@@ -505,7 +515,7 @@ async function main() {
       window.agentNavigation.workerSnapshot = { workers: { a: worker }, catalog: { ...worker, idleExpiresAt: Date.now() + 119000 } };
     });
     const serverPill = page.locator('.agent-server-indicator');
-    await page.waitForFunction(() => document.querySelector('.agent-server-indicator-state')?.textContent.startsWith('Stops in 1:2'));
+    await page.waitForFunction(() => document.querySelector('.agent-server-indicator')?.getAttribute('aria-label')?.startsWith('OpenCode server: Stops in 1:2'));
     const countdown = async () => {
       const text = await serverPill.getAttribute('aria-label');
       const match = text.match(/Stops in (\d+):(\d+)/);
@@ -526,7 +536,7 @@ async function main() {
     }
     // A genuine task idle-deadline extension must still be displayed.
     await page.evaluate(() => { window.agentNavigation.workerSnapshot.workers.a.idleExpiresAt = Date.now() + 120000; });
-    await page.waitForFunction(() => /Stops in (2:00|1:59)/.test(document.querySelector('.agent-server-indicator-state')?.textContent));
+    await page.waitForFunction(() => /Stops in (2:00|1:59)/.test(document.querySelector('.agent-server-indicator')?.getAttribute('aria-label') || ''));
     await page.getByRole('button', { name: 'Kilo', exact: true }).click();
     await page.getByRole('menu', { name: 'Kilo models' }).waitFor();
     await page.getByRole('menuitemradio', { name: 'Fixture Kilo Free', exact: true }).focus();
@@ -570,6 +580,7 @@ async function main() {
     }
     await page.evaluate(() => {
       window.agentNavigation.emit({ type: 'tool', phase: 'started', callId: 'edit', name: 'write_file', detail: 'fixture.css', input: {}, startedAt: Date.now() });
+      window.agentNavigation.emit({ type: 'tool', phase: 'completed', callId: 'edit', name: 'write_file', detail: 'fixture.css', output: 'File written', durationMs: 10 });
       window.agentNavigation.emit({ type: 'stream', phase: 'reset' });
       window.agentNavigation.emit({ type: 'stream', phase: 'delta', delta: 'Working across ' });
       window.agentNavigation.emit({ type: 'activity', message: 'Progress delivered on Home' });
@@ -577,6 +588,9 @@ async function main() {
     });
     await nav('Agent');
     await page.getByRole('button', { name: 'Stop response', exact: true }).waitFor();
+    if (await page.getByRole('button', { name: 'Maximize working details', exact: true }).last().count()) {
+      await page.getByRole('button', { name: 'Maximize working details', exact: true }).last().click();
+    }
     await page.getByText('Progress delivered on Home', { exact: true }).waitFor();
     await page.getByText('Which fixture style?', { exact: true }).waitFor();
     assert.equal(await page.locator('.agent-composer-stack .agent-clarification').count(), 1, 'clarification card belongs above the composer');
@@ -658,7 +672,6 @@ async function main() {
     assert.ok(await page.evaluate(() => window.agentNavigation.getPending('a')), 'website must survive research failure and cancellation');
     await session('Session B');
     await page.evaluate(() => {
-      window.agentNavigation.emit({ type: 'tool', phase: 'completed', callId: 'edit', name: 'write_file', detail: 'fixture.css', output: 'File written', durationMs: 10 });
       window.agentNavigation.emit({ type: 'stream', phase: 'delta', delta: 'sessions' });
       for (let index = 0; index < 35; index++) window.agentNavigation.emit({ type: 'activity', message: `Background step ${index}` });
     });
@@ -672,6 +685,9 @@ async function main() {
     assert.equal(pendingSaved.activity.find(item => item?.id === 'edit').status, 'completed');
     assert.equal(pendingSaved.activity.find(item => item?.id === 'edit').output, 'File written');
     await session('Session A');
+    if (await page.getByRole('button', { name: 'Maximize working details', exact: true }).last().count()) {
+      await page.getByRole('button', { name: 'Maximize working details', exact: true }).last().click();
+    }
     await page.getByText('Working across sessions', { exact: true }).waitFor();
     await session('Session B');
     await nav('Tools');
@@ -724,6 +740,7 @@ async function main() {
       window.agentNavigation.emit({ taskId: 'b', requestId: turn.id, type: 'run_state', run: { ...turn.runState, status: 'completed', completedAt: Date.now(), phase: 'completed' }, result: { text: 'Recovered research reply', modelId: 'fixture', usage: null, changes: [] } });
     });
     await page.getByText('Recovered research reply', { exact: true }).waitFor(); await session('Session A');
+    await page.locator('summary[aria-label="More agent actions"]').click();
     await page.getByRole('button', { name: 'Coding run scorecard', exact: true }).click();
     await page.getByRole('region', { name: 'Coding run scorecard' }).waitFor();
     assert.equal(await page.locator('.agent-changes-panel').count(), 1, 'scorecard opens within the shared review pane');
@@ -736,10 +753,10 @@ async function main() {
     const scorecardSettings = page.getByRole('region', { name: 'Customize scorecard pills' });
     await scorecardSettings.waitFor();
     await scorecardSettings.getByRole('button', { name: 'Move Verified down' }).click();
-    assert.match(await page.locator('.agent-scorecard-outcomes').innerText(), /^27 attempts\n0 partial\n2 verified/);
+    assert.match(await page.locator('.agent-scorecard-outcomes').innerText(), /^1 attempt\n1 partial\n0 verified/);
     await scorecardSettings.getByRole('button', { name: 'Reset scorecard layout' }).click();
     await page.getByRole('button', { name: 'Customize scorecard pills', exact: true }).click();
-    assert.match(await page.locator('.agent-scorecard-outcomes').innerText(), /^27 attempts\n2 verified\n0 partial/);
+    assert.match(await page.locator('.agent-scorecard-outcomes').innerText(), /^1 attempt\n0 verified\n1 partial/);
     await page.evaluate(() => { window.agentNavigation.boundaryShouldThrow = true; window.mountBoundaryFixture(); });
     await page.getByRole('heading', { name: 'The Agent view hit a problem' }).waitFor();
     assert.match(await page.locator('#boundary-fixture').innerText(), /Diagnostic ID: /);

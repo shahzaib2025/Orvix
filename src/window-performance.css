@@ -1,0 +1,23 @@
+/*
+ * Native window dragging is compositor-bound. Large blur/backdrop layers and
+ * infinite ambient animations make the drag re-rasterize the whole dashboard on
+ * every frame, which shows up as a sustained CPU spike even when no agent task
+ * is running. Suspend those effects for the duration of the drag only.
+ */
+html.is-window-dragging .agent-dashboard *,
+html.is-window-dragging .agent-dashboard {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  animation-play-state: paused !important;
+}
+
+html.is-window-dragging .message.assistant .message-avatar,
+html.is-window-dragging .orb-face,
+html.is-window-dragging .brand-mark {
+  animation: none !important;
+  filter: none !important;
+}
+
+html.is-window-dragging .agent-dashboard * {
+  transition-duration: 0s !important;
+}

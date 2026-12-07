@@ -1,14 +1,14 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-const BOTTOM_THRESHOLD = 42;
-const USER_GESTURE_WINDOW_MS = 450;
+const RELATCH_THRESHOLD = 40;
 
 export function useAgentAutoScroll(
   viewportRef: RefObject<HTMLDivElement | null>,
   contentRef: RefObject<HTMLDivElement | null>,
   taskId: string | null,
   enabled = true,
+  isTaskRunning = false,
 ) {
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const followingRef = useRef(true);
@@ -17,8 +17,12 @@ export function useAgentAutoScroll(
   const jumpToLatest = useCallback(() => {
     followingRef.current = true;
     setShowJumpToLatest(false);
+    const viewport = viewportRef.current;
+    if (viewport) {
+      viewport.scrollTop = viewport.scrollHeight;
+    }
     scrollToLatestRef.current?.();
-  }, []);
+  }, [viewportRef]);
 
   const jumpToMessage = useCallback((messageId: string) => {
     const viewport = viewportRef.current;
@@ -38,14 +42,24 @@ export function useAgentAutoScroll(
     const content = contentRef.current;
     if (!enabled || !viewport || !content) return;
 
-    let userGestureAt = 0;
     let gestureDirection: "up" | "down" | null = null;
     let lastScrollTop = viewport.scrollTop;
     let touchY = 0;
     let scrollbarPointerY: number | null = null;
     let scrollbarPointerActive = false;
-    const distanceFromBottom = () => Math.max(0, viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop);
     let followFrame = 0;
+    // Timestamp of the last genuine user scroll gesture (wheel / touch /
+    // keyboard / scrollbar drag). Scroll events that arrive without a recent
+    // gesture are layout corrections (content-visibility size swaps, font or
+    // image loads, clamping) and must not break the follow lock.
+    let lastGestureAt = 0;
+    const GESTURE_WINDOW_MS = 800;
+    const markGesture = () => {
+      lastGestureAt = performance.now();
+    };
+
+    const distanceFromBottom = () => Math.max(0, viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop);
+
     const scheduleFollow = () => {
       if (!followingRef.current || followFrame) return;
       followFrame = requestAnimationFrame(() => {
@@ -55,82 +69,190 @@ export function useAgentAutoScroll(
         }
       });
     };
-    const setFollowing = (following: boolean) => {
-      if (followingRef.current === following) return;
-      followingRef.current = following;
-      setShowJumpToLatest(!following);
-      if (following) scheduleFollow();
+
+    const releaseFollowing = () => {
+      if (followFrame) {
+        cancelAnimationFrame(followFrame);
+        followFrame = 0;
+      }
+      if (followingRef.current) {
+        followingRef.current = false;
+        setShowJumpToLatest(true);
+      }
     };
+
+    const reengageFollowing = () => {
+      if (!followingRef.current) {
+        followingRef.current = true;
+        setShowJumpToLatest(false);
+        scheduleFollow();
+      }
+    };
+
     const onScroll = () => {
       const currentTop = viewport.scrollTop;
-      const recentUserGesture = performance.now() - userGestureAt < USER_GESTURE_WINDOW_MS;
       const movedUp = currentTop < lastScrollTop - 1;
       const movedDown = currentTop > lastScrollTop + 1;
       const distance = distanceFromBottom();
-      if (scrollbarPointerActive && recentUserGesture) {
+
+      if (scrollbarPointerActive) {
         if (movedUp) gestureDirection = "up";
         else if (movedDown) gestureDirection = "down";
       }
-      // Release only when the chat viewport itself moves up. Wheel/touch events
-      // bubble from nested scrollable cards and do not necessarily scroll chat.
-      if (movedUp && recentUserGesture && gestureDirection === "up" && distance > BOTTOM_THRESHOLD) setFollowing(false);
-      else if (distance <= BOTTOM_THRESHOLD && !followingRef.current &&
-        gestureDirection === "down" && movedDown && recentUserGesture) setFollowing(true);
+
+      // Only a recent user gesture may break the follow lock. Upward scroll
+      // deltas without one are layout corrections from fast streaming
+      // (content-visibility size swaps, clamping); ignore them and re-pin
+      // to the bottom instead of surfacing the jump button.
+      if (movedUp) {
+        if (performance.now() - lastGestureAt < GESTURE_WINDOW_MS) {
+          releaseFollowing();
+        } else if (followingRef.current) {
+          scheduleFollow();
+        }
+      } else if (distance <= RELATCH_THRESHOLD && movedDown && gestureDirection === "down") {
+        reengageFollowing();
+      }
+
       lastScrollTop = currentTop;
     };
+
+    const isVerticallyScrollable = (el: HTMLElement) => {
+      if (el.scrollHeight <= el.clientHeight + 1) return false;
+      const ov = getComputedStyle(el).overflowY;
+      return ov === "auto" || ov === "scroll" || ov === "overlay";
+    };
+
+    const canScrollInDirection = (el: HTMLElement, deltaY: number) =>
+      deltaY < 0 ? el.scrollTop > 1 : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+
+    const chainBoundaryWheelScroll = (event: WheelEvent) => {
+      if (event.ctrlKey || event.deltaY === 0) return;
+      const deltaY =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? event.deltaY * 16
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? event.deltaY * viewport.clientHeight
+            : event.deltaY;
+
+      let node: HTMLElement | null = event.target instanceof HTMLElement
+        ? event.target
+        : event.target instanceof Node
+          ? event.target.parentElement
+          : null;
+
+      let boundaryChild: HTMLElement | null = null;
+      while (node && node !== viewport) {
+        if (isVerticallyScrollable(node)) {
+          if (canScrollInDirection(node, deltaY)) {
+            return;
+          }
+          boundaryChild = node;
+          break;
+        }
+        node = node.parentElement;
+      }
+      if (!boundaryChild) return;
+
+      let ancestor: HTMLElement | null = boundaryChild.parentElement;
+      while (ancestor) {
+        const isViewport = ancestor === viewport;
+        if ((isViewport || isVerticallyScrollable(ancestor)) && canScrollInDirection(ancestor, deltaY)) {
+          event.preventDefault();
+          boundaryChild.scrollTop = deltaY < 0 ? 0 : boundaryChild.scrollHeight;
+          ancestor.scrollTop += deltaY;
+          return;
+        }
+        if (isViewport) break;
+        ancestor = ancestor.parentElement;
+      }
+    };
+
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY === 0) return;
-      userGestureAt = performance.now();
+      chainBoundaryWheelScroll(event);
       gestureDirection = event.deltaY > 0 ? "down" : "up";
+      markGesture();
+
+      // If user scrolls up, immediately break auto-scroll lock
+      if (event.deltaY < 0) {
+        releaseFollowing();
+      } else if (event.deltaY > 0 && distanceFromBottom() <= RELATCH_THRESHOLD) {
+        reengageFollowing();
+      }
     };
+
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const target = event.target;
       if (target instanceof HTMLElement && target.closest("button, a, input, textarea, select, [contenteditable='true'], [role='textbox'], [role='button']")) return;
+      if (["ArrowUp", "PageUp", "Home", "ArrowDown", "PageDown", "End"].includes(event.key)) {
+        markGesture();
+      }
       if (["ArrowUp", "PageUp", "Home"].includes(event.key)) {
-        userGestureAt = performance.now();
         gestureDirection = "up";
+        releaseFollowing();
       } else if (["ArrowDown", "PageDown", "End"].includes(event.key)) {
-        userGestureAt = performance.now();
         gestureDirection = "down";
+        if (event.key === "End" || distanceFromBottom() <= RELATCH_THRESHOLD) {
+          reengageFollowing();
+        }
       }
     };
+
     const onPointerDown = (event: PointerEvent) => {
-      if (event.clientX >= viewport.getBoundingClientRect().right - 22) {
-        userGestureAt = performance.now();
+      if (event.clientX >= viewport.getBoundingClientRect().right - 24) {
         scrollbarPointerY = event.clientY;
         scrollbarPointerActive = true;
         gestureDirection = null;
       }
     };
+
     const onPointerMove = (event: PointerEvent) => {
       if (!scrollbarPointerActive || scrollbarPointerY === null) return;
       const deltaY = event.clientY - scrollbarPointerY;
       if (Math.abs(deltaY) <= 2) return;
-      userGestureAt = performance.now();
+      markGesture();
       gestureDirection = deltaY > 0 ? "down" : "up";
       scrollbarPointerY = event.clientY;
+      if (deltaY < -2) {
+        releaseFollowing();
+      } else if (deltaY > 2 && distanceFromBottom() <= RELATCH_THRESHOLD) {
+        reengageFollowing();
+      }
     };
+
     const onPointerEnd = () => {
       scrollbarPointerY = null;
       scrollbarPointerActive = false;
     };
-    const onTouchStart = (event: TouchEvent) => { touchY = event.touches[0]?.clientY ?? 0; };
+
+    const onTouchStart = (event: TouchEvent) => {
+      touchY = event.touches[0]?.clientY ?? 0;
+    };
+
     const onTouchMove = (event: TouchEvent) => {
       const nextY = event.touches[0]?.clientY ?? touchY;
       if (Math.abs(nextY - touchY) > 2) {
-        userGestureAt = performance.now();
+        markGesture();
         gestureDirection = nextY < touchY ? "down" : "up";
+        if (nextY > touchY + 2) {
+          releaseFollowing();
+        } else if (nextY < touchY - 2 && distanceFromBottom() <= RELATCH_THRESHOLD) {
+          reengageFollowing();
+        }
       }
       touchY = nextY;
     };
 
-    followingRef.current = true;
-    setShowJumpToLatest(false);
     viewport.scrollTop = viewport.scrollHeight;
     lastScrollTop = viewport.scrollTop;
+    followingRef.current = isTaskRunning;
+    setShowJumpToLatest(false);
     scrollToLatestRef.current = scheduleFollow;
+    let lastContentHeight = content.scrollHeight;
+
     viewport.addEventListener("scroll", onScroll, { passive: true });
-    viewport.addEventListener("wheel", onWheel, { passive: true });
+    viewport.addEventListener("wheel", onWheel, { passive: false });
     viewport.addEventListener("keydown", onKeyDown);
     viewport.addEventListener("pointerdown", onPointerDown);
     viewport.addEventListener("pointermove", onPointerMove, { passive: true });
@@ -138,17 +260,24 @@ export function useAgentAutoScroll(
     viewport.addEventListener("pointercancel", onPointerEnd);
     viewport.addEventListener("touchstart", onTouchStart, { passive: true });
     viewport.addEventListener("touchmove", onTouchMove, { passive: true });
-    const observer = new ResizeObserver(scheduleFollow);
+
+    const observer = new ResizeObserver(() => {
+      const currentHeight = content.scrollHeight;
+      const isShrinking = currentHeight < lastContentHeight - 2;
+      lastContentHeight = currentHeight;
+      if (followingRef.current && !isShrinking) {
+        scheduleFollow();
+      }
+    });
     observer.observe(content);
     observer.observe(viewport);
-    const mutations = new MutationObserver(scheduleFollow);
-    mutations.observe(content, { childList: true, subtree: true, characterData: true });
-    scheduleFollow();
+    if (isTaskRunning) {
+      scheduleFollow();
+    }
 
     return () => {
       if (followFrame) cancelAnimationFrame(followFrame);
       observer.disconnect();
-      mutations.disconnect();
       viewport.removeEventListener("scroll", onScroll);
       viewport.removeEventListener("wheel", onWheel);
       viewport.removeEventListener("keydown", onKeyDown);
@@ -161,6 +290,16 @@ export function useAgentAutoScroll(
       scrollToLatestRef.current = null;
     };
   }, [taskId, viewportRef, contentRef, enabled]);
+
+  useEffect(() => {
+    if (isTaskRunning) {
+      followingRef.current = true;
+      setShowJumpToLatest(false);
+      scrollToLatestRef.current?.();
+    } else {
+      followingRef.current = false;
+    }
+  }, [isTaskRunning]);
 
   return { showJumpToLatest, jumpToLatest, jumpToMessage };
 }

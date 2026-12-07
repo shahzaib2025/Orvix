@@ -48,12 +48,18 @@ const OrvixBrowser = (() => {
       })]);
     } finally { clearTimeout(timer); delete job.cancelObservation; }
   }
+  let cachedCapabilities = null, cachedCapabilitiesAt = 0;
+  chrome.permissions?.onAdded?.addListener(() => { cachedCapabilities = null; });
+  chrome.permissions?.onRemoved?.addListener(() => { cachedCapabilities = null; });
   async function capabilities() {
+    if (cachedCapabilities && Date.now() - cachedCapabilitiesAt < 5000) return cachedCapabilities;
     const granted = await chrome.permissions.getAll();
-    return { actions: ['tabs', 'navigation', 'windows', 'groups', 'page', 'media', 'youtube', 'bookmarks', 'history', 'downloads', 'uploads'],
+    cachedCapabilities = { actions: ['tabs', 'navigation', 'windows', 'groups', 'page', 'media', 'youtube', 'bookmarks', 'history', 'downloads', 'uploads'],
       missingPermissions: permissions.filter(p => !granted.permissions.includes(p)),
       websiteAccess: granted.origins?.includes('http://*/*') && granted.origins?.includes('https://*/*'),
       screenshot: granted.permissions.includes('debugger') };
+    cachedCapabilitiesAt = Date.now();
+    return cachedCapabilities;
   }
   async function inventory() {
     const windows = (await chrome.windows.getAll({ populate: true, windowTypes: ['normal', 'popup'] })).filter(w => !w.incognito);
@@ -663,11 +669,14 @@ const OrvixBrowser = (() => {
   }
   function cancel(id) { const job = jobs.get(id); if (job) { job.cancelled = true; job.cancelObservation?.(); } }
   function run(message) {
+    const parallelRead = message.kind === 'observe' && !message.input?.screenshot;
     const job = { cancelled: false, effects: false, completedEffects: [], action: message.input?.action, started: Date.now(), deadline: Math.min(message.deadline || Date.now() + 30000, Date.now() + 30000) };
     jobs.set(message.id, job);
     const execute = async () => {
-      traceRequestId = message.id;
-      runningJob = job;
+      if (!parallelRead) {
+        traceRequestId = message.id;
+        runningJob = job;
+      }
       try { guard(job); return boundedResult({ ...await (message.kind === 'observe' ? withObservationDeadline(job, () => observe(message.input, job)) : message.kind === 'legacy' ? step(job, () => runYoutubeCommand(message.input), true) : act(message.input, job)), requestId: message.id }); }
       catch (error) {
         if (job.cancelled && job.effects) { try { error.observation = await withObservationDeadline({ ...job, cancelled: false, deadline: Date.now() + 1500 }, inventory, 1500); } catch {} }
@@ -677,11 +686,19 @@ const OrvixBrowser = (() => {
             error.observation = await withObservationDeadline(job, async () => frame ? observePage(await resolve(ref('tab', frame.tabId), 'tab', job), {}, job) : inventory(), 2000);
           } catch { /* The stale tab itself may have closed. */ }
         }
-        trace('browser action failed', { status: error.status || 'failed', elapsedMs: Date.now() - job.started });
+        if (!parallelRead) trace('browser action failed', { status: error.status || 'failed', elapsedMs: Date.now() - job.started });
         return boundedResult({ requestId: message.id, status: error.status || 'failed', error: { code: error.status || 'browser_error', message: error.message },
         ...(error.options ? { options: error.options } : {}), ...(error.observation ? { observation: error.observation } : {}), completedEffects: job.completedEffects, completionUnknown: job.effects }); }
-      finally { jobs.delete(message.id); traceRequestId = ''; runningJob = null; void publish().catch(() => {}); }
+      finally {
+        jobs.delete(message.id);
+        if (!parallelRead) {
+          traceRequestId = '';
+          runningJob = null;
+          void publish().catch(() => {});
+        }
+      }
     };
+    if (parallelRead) return execute();
     const result = queue.catch(() => {}).then(execute); queue = result.catch(() => {}); return result;
   }
   function cancelAll() { for (const job of jobs.values()) { job.cancelled = true; job.cancelObservation?.(); } }

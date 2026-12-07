@@ -1,0 +1,110 @@
+{
+  "functionDeclarations": [
+    {
+      "name": "whatsapp_get_contacts",
+      "description": "Searches and retrieves WhatsApp contacts, phone numbers, profile bio/about text, and verification status. Call this tool when asked about contacts, who someone is, someone's phone number, or their WhatsApp about/status in English (e.g. 'check John\\'s WhatsApp', 'what is Sarah\\'s phone number', 'show his about status'), Bangla (e.g. 'হোয়াটসঅ্যাপে জন কে দেখো', 'সারার নাম্বার কত', 'তার অ্যাবাউট কি'), or Banglish (e.g. 'whatsapp e number check koro', 'about ki likha ache').",
+      "behavior": "NON_BLOCKING",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {
+          "query": {
+            "type": "STRING",
+            "description": "Name, phone number, or WhatsApp JID to search for. If omitted, returns recent contacts."
+          },
+          "limit": {
+            "type": "INTEGER",
+            "description": "Maximum number of contacts to retrieve (default: 20)."
+          }
+        }
+      }
+    },
+    {
+      "name": "whatsapp_list_recent_chats",
+      "description": "Lists recent active WhatsApp conversations, unread message counts, and latest message previews. Call this tool when the user asks what is new on WhatsApp, who texted them, or for an unread message summary in English (e.g. 'who messaged me on WhatsApp', 'show recent chats', 'any unread WhatsApp messages'), Bangla (e.g. 'হোয়াটসঅ্যাপে কে মেসেজ দিয়েছে', 'নতুন কি মেসেজ আছে', 'সাম্প্রতিক চ্যাট দেখাও'), or Banglish (e.g. 'ke ke text dilo dekho', 'notun msg ache naki').",
+      "behavior": "NON_BLOCKING",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {
+          "filter": {
+            "type": "STRING",
+            "enum": ["all", "unread_only", "groups_only", "direct_only"],
+            "description": "Filter type for the chats list (default: 'all')."
+          },
+          "limit": {
+            "type": "INTEGER",
+            "description": "Maximum number of chats to return (default: 15)."
+          }
+        }
+      }
+    },
+    {
+      "name": "whatsapp_read_messages",
+      "description": "Reads recent conversation history or unread messages from a specific WhatsApp contact or group. Call this tool when asked to read, summarize, or check messages from someone in English (e.g. 'read messages from Alex', 'what did Mark say on WhatsApp', 'check group messages'), Bangla (e.g. 'আলেক্স কি বলেছে দেখো', 'গ্রুপের মেসেজগুলো পড়ে শোনাও', 'জন এর চ্যাট দেখো'), or Banglish (e.g. 'Alex er msg gulo poro', 'group e ki boltese dekho').",
+      "behavior": "NON_BLOCKING",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {
+          "chatId": {
+            "type": "STRING",
+            "description": "The contact name, phone number, or JID (e.g. '1234567890@s.whatsapp.net' or 'John')."
+          },
+          "limit": {
+            "type": "INTEGER",
+            "description": "Number of recent messages to fetch (default: 15)."
+          },
+          "unreadOnly": {
+            "type": "BOOLEAN",
+            "description": "If true, only returns unread messages (default: false)."
+          }
+        },
+        "required": ["chatId"]
+      }
+    },
+    {
+      "name": "whatsapp_send_message",
+      "description": "Sends a message to a WhatsApp contact or group through the human-simulated anti-ban sending queue. Call this tool when the user asks to send a message, text someone, or reply on WhatsApp in English (e.g. 'send John a message saying I will be late', 'reply to Sarah on WhatsApp: ok sounds good'), Bangla (e.g. 'জনকে হোয়াটসঅ্যাপে বলো আমি আসছি', 'সারাহকে মেসেজ পাঠাও'), or Banglish (e.g. 'John ke whatsapp e msg pathao', 'reply dao je ami ektu pore call dicchi').",
+      "behavior": "NON_BLOCKING",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {
+          "to": {
+            "type": "STRING",
+            "description": "Contact name, phone number, or JID to send the message to."
+          },
+          "message": {
+            "type": "STRING",
+            "description": "The exact message text to send."
+          },
+          "quotedMessageId": {
+            "type": "STRING",
+            "description": "Optional message ID if replying to a specific message."
+          }
+        },
+        "required": ["to", "message"]
+      }
+    },
+    {
+      "name": "whatsapp_search_history",
+      "description": "Searches past WhatsApp messages for specific keywords, topics, codes, links, or addresses. Call this tool when the user asks to find something mentioned in WhatsApp in English (e.g. 'find the address John sent on WhatsApp', 'search WhatsApp for invoice'), Bangla (e.g. 'হোয়াটসঅ্যাপে ইনভয়েস সার্চ করো', 'জন যে ঠিকানা পাঠিয়েছিল খুঁজে দাও'), or Banglish (e.g. 'whatsapp e address ta khuje dao').",
+      "behavior": "NON_BLOCKING",
+      "parameters": {
+        "type": "OBJECT",
+        "properties": {
+          "query": {
+            "type": "STRING",
+            "description": "Search keyword or phrase to look for."
+          },
+          "chatId": {
+            "type": "STRING",
+            "description": "Optional specific contact name or JID to limit the search to."
+          },
+          "limit": {
+            "type": "INTEGER",
+            "description": "Maximum number of search results (default: 10)."
+          }
+        },
+        "required": ["query"]
+      }
+    }
+  ]
+}

@@ -8,11 +8,35 @@
 .agent-turn-facts-stats b{color:#91d6ac;font-weight:650}.agent-turn-facts-stats span:nth-child(2) b{color:#e7a29f}
 .agent-turn-check{display:flex;align-items:center;gap:5px;margin-left:auto;color:#aeb6c2}.agent-turn-check.is-passed{color:#96d8ad}.agent-turn-check.is-failed{color:#e4a09d}.agent-turn-check.is-not_run{color:#d8b991}
 .agent-turn-facts-files{padding:0 7px 7px}
-.agent-turn-facts-files button{display:flex;align-items:center;gap:9px;width:100%;min-height:38px;padding:6px 8px;border:0;border-radius:7px;background:transparent;color:#dce1e8;text-align:left;cursor:pointer}
+.agent-turn-facts-files button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 30px;
+    padding: 0px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: #dce1e8;
+    text-align: left;
+    cursor: pointer;
+    transition: background .18s, border-color .18s;
+}
 .agent-turn-facts-files button:hover,.agent-turn-facts-files button:focus-visible{background:#ffffff0c}
 .agent-turn-kind{display:grid;place-items:center;flex:none;width:19px;height:19px;border-radius:5px;background:#3d454f;color:#bec8d5;font-size:13px;font-weight:700}
 .agent-turn-kind.is-created{background:#254735;color:#89d5a9}.agent-turn-kind.is-deleted{background:#503334;color:#e0a6a5}
-.agent-turn-file-name{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:590}
+.agent-turn-file-name {
+    min-width: 0;
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 590;
+    gap: 10px;
+}
 .agent-turn-file-name small{display:block;overflow:hidden;margin-top:2px;color:#7f8a99;font-size:9px;font-weight:400;text-overflow:ellipsis;white-space:nowrap}
 .agent-turn-file-count{display:flex;flex:none;align-items:center;gap:8px;color:#8e99a8;font-size:10px}.agent-turn-file-count b{color:#83d3a0;font-weight:550}.agent-turn-file-count i{color:#e4a4a2;font-style:normal}
 .agent-turn-file-arrow{flex:none;color:#768397}.agent-turn-facts-files button:hover .agent-turn-file-arrow{color:#bad0f4}

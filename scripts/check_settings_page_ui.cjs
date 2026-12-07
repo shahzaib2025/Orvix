@@ -93,19 +93,38 @@ async function main() {
       });
     };
     if (capture) { const out = path.join(root, 'scratch'); fs.mkdirSync(out, { recursive: true }); await captureScrollablePage(path.join(out, 'settings-page-desktop.png')); }
-    assert.equal(await page.locator('.settings-index').count(), 0, 'settings use a single-column layout without a decorative index');
+    assert.equal(await page.locator('.settings-index').count(), 0, 'settings use structured multipage navigation without a decorative index');
     assert.equal(await page.locator('.pc-companion').count(), 0, 'automatic conversation and lock controls are removed');
     assert.equal(await page.getByText('Automatic conversation', { exact: true }).count(), 0, 'automatic conversation copy is absent');
     assert.equal(await page.getByText('Lock after two minutes of inactivity', { exact: true }).count(), 0, 'inactivity lock control is absent');
-    assert.equal(await page.getByText('Conversations and projects are saved on this device.', { exact: true }).count(), 1, 'local storage description remains present');
+
+    // Overview quick switch + navigation
     assert.equal(await page.getByRole('switch', { name: 'Reduce motion' }).getAttribute('aria-checked'), 'false');
     await page.getByRole('switch', { name: 'Reduce motion' }).click();
     assert.equal(await page.getByRole('switch', { name: 'Reduce motion' }).getAttribute('aria-checked'), 'true', 'motion control is interactive');
+
+    // Preferences subpage
+    await page.getByRole('button', { name: /Preferences/ }).click();
+    assert.equal(await page.getByText('Conversations and projects are saved on this device.', { exact: true }).count(), 1, 'local storage description remains present');
+
+    // Timeline & Output subpage + Live preview
+    await page.getByRole('button', { name: /Timeline & Output/ }).click();
+    await page.getByRole('heading', { name: 'Timeline & Output', exact: true }).waitFor();
+    await page.getByText('Live timeline preview', { exact: true }).waitFor();
+
+    // Memories subpage
+    await page.getByRole('button', { name: /Memories/ }).click();
     await page.getByLabel('Use saved memories').uncheck();
     assert.equal(await page.getByLabel('Use saved memories').isChecked(), false, 'memory preference remains interactive');
+
+    // System & Startup subpage
+    await page.getByRole('button', { name: /System & Startup/ }).click();
     await page.getByRole('switch', { name: 'Start Orvix at sign-in' }).click();
     await page.getByText('Orvix will start minimized when you sign in.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('switch', { name: 'Start Orvix at sign-in' }).getAttribute('aria-checked'), 'true', 'Windows startup control retains its saved state');
+
+    // Desktop & Sensors subpage
+    await page.getByRole('button', { name: /Desktop & Sensors/ }).click();
     const desktopBarSwitch = page.getByRole('switch', { name: 'Show desktop top bar' });
     assert.equal(await desktopBarSwitch.getAttribute('aria-checked'), 'false', 'top bar defaults off');
     await desktopBarSwitch.click();
@@ -118,9 +137,28 @@ async function main() {
     await page.getByText('A control helper needs to stop.', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Stop top bar controls' }).click();
     await page.getByText('Off · No top bar or controls are running.', { exact: true }).waitFor();
+
+    // Agent & Profiles subpage
+    await page.getByRole('button', { name: 'Agent & Profiles', exact: true }).click();
+    await page.getByRole('heading', { name: 'Response Style & Output Profiles', exact: true }).waitFor();
+    const conciseCard = page.getByRole('radio', { name: /Concise \/ Code-First/ });
+    assert.equal(await conciseCard.getAttribute('aria-checked'), 'true', 'Concise / Code-First output profile defaults on');
+    await page.getByRole('radio', { name: /Senior Dev Pair Programmer/ }).click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('orvix.agentOutputProfile.v1')), 'pair_programmer');
+    await page.locator('#settings-custom-output-prompt').fill('Lead with diffs.');
+    await page.getByRole('button', { name: 'Save style preference', exact: true }).click();
+    await page.getByText('Saved custom response style instructions.', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('orvix.agentCustomOutputPrompt.v1')), 'Lead with diffs.');
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await conciseCard.click();
     await page.getByRole('switch', { name: 'Windows app control' }).click();
     await page.getByText('Saved. New voice sessions use the updated settings.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('switch', { name: 'Windows app control' }).getAttribute('aria-checked'), 'true', 'Fast profile control retains its save flow');
+
+    // Cross-page search filter
+    await page.getByPlaceholder('Search settings...').fill('thinking');
+    await page.getByRole('button', { name: /Thinking & reasoning display/ }).click();
+    await page.getByRole('heading', { name: 'Timeline & Output', exact: true }).waitFor();
     const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || document.querySelector('.page-view').scrollWidth > document.querySelector('.page-view').clientWidth + 1);
     assert.equal(desktopOverflow, false, 'desktop layout has no horizontal overflow');
 

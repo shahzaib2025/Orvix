@@ -1,3 +1,4 @@
+import { moreInfoFollowup } from './fastTaskContinuity';
 import { mentionedModelPublishers, type ModelPublisher } from './simpleFastResearch';
 
 export function volatileResearch(text: string): boolean {
@@ -22,12 +23,13 @@ export type ResearchContinuation = { goal: string; publishers: ModelPublisher[];
 export function resolveResearchContinuation(text: string, previous: string): ResearchContinuation {
   const explicit = mentionedModelPublishers(text), prior = mentionedModelPublishers(previous);
   const base = { goal: text, publishers: explicit, continued: false };
-  if (/\b(?:don['’]?t|do not|never|stop|cancel|maybe|if)\b|\b(?:koro|khujo|search|check)\s+na\b|(?:করো|খুঁজো|সার্চ).{0,8}না|(?:\band|\bor|আর|এবং|নাকি|…|\.\.\.)\s*$/i.test(text)) return base;
+  const isMoreInfo = moreInfoFollowup(text);
+  if (!isMoreInfo && /\b(?:don['’]?t|do not|never|stop|cancel|maybe|if)\b|\b(?:koro|khujo|search|check)\s+na\b|(?:করো|খুঁজো|সার্চ).{0,8}না|(?:\band|\bor|আর|এবং|নাকি|…|\.\.\.)\s*$/i.test(text)) return base;
   if (!prior.length || !/\b(?:gpt|gemini|models?|modelgula|konmodel)\b|মডেল|জেমিনি|জিপিটি/i.test(previous)) return base;
   if (text.trim().split(/\s+/).length > 12 || /https?:\/\/|\b(?:crypto|blockchain|chain|coin|token|weather|phone|speaker|new topic|instead|forget|search again for)\b|নতুন বিষয়|বাদ দাও/i.test(text)) return base;
   // Explicitly named new subjects such as "JBL latest model" start fresh.
   if (!explicit.length && /\b(?:latest|letest|newest)\b|লেটেস্ট|সর্বশেষ/i.test(text)) return base;
-  const fragment = /\b(?:updates?|models?|er|about (?:it|that)|what about|gpt er|gemini er)\b|এর|মডেল|আপডেট/i.test(text);
+  const fragment = isMoreInfo || /\b(?:updates?|models?|er|about (?:it|that)|what about|gpt er|gemini er)\b|এর|মডেল|আপডেট/i.test(text);
   if (!fragment) return base;
   const publisherCorrection = explicit.length > 0 && /^(?:gpt|openai|chatgpt|gemini|google|জিপিটি|জেমিনি|গুগল)(?:\s+er|\s*এর)?[.!?। ]*$/i.test(text.trim());
   if (explicit.length && !publisherCorrection) return base;

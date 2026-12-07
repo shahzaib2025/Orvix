@@ -1,10 +1,32 @@
 const { refreshOpenCodeCatalog, openCodeModel, markOpenCodeModelUnavailable } = require('./opencode-catalog.cjs');
-const { abortable } = require('./opencode-headless.cjs');
+const { abortable, nativeSessionPermissions } = require('./opencode-headless.cjs');
 const { createHash, randomBytes } = require('node:crypto');
 const { transientFailure, providerRetryDelay, abortableDelay } = require('./model-failure-policy.cjs');
 const { providerError, recoveryMetadata, details } = require('./provider-failure.cjs');
-const { createRequestDeadline } = require('./request-deadline.cjs');
-const { compactionCheckpoint } = require('./native-compaction-recovery.cjs');
+const { compactionCheckpoint, isCorruptedSessionError } = require('./native-compaction-recovery.cjs');
+const { normalizeAgentSteps } = require('./agent-steps.cjs');
+
+function createRequestDeadline({ timeoutMs, idleTimeoutMs, deferred = false } = {}) {
+  const controller = new AbortController();
+  let totalTimer, idleTimer, reason, started = false;
+  const abort = value => { if (!controller.signal.aborted) { reason = value; controller.abort(); } };
+  const positive = value => Number.isFinite(value) && value > 0;
+  const progress = () => {
+    if (!started || !positive(idleTimeoutMs) || controller.signal.aborted) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => abort('inactive'), idleTimeoutMs);
+    idleTimer.unref?.();
+  };
+  const start = () => {
+    if (started || controller.signal.aborted) return;
+    started = true;
+    if (positive(timeoutMs)) { totalTimer = setTimeout(() => abort('total'), timeoutMs); totalTimer.unref?.(); }
+    progress();
+  };
+  if (!deferred) start();
+  return { signal: controller.signal, start, progress, reason: () => reason,
+    dispose() { clearTimeout(totalTimer); clearTimeout(idleTimer); } };
+}
 // Metadata only: never persist prompt text, embedded images or credentials here.
 function promptTrace(taskId, sessionID, body, kind, buildTemperature = null, supportsTemperature = null) {
   const digest = value => createHash('sha256').update(value).digest('hex');
@@ -50,8 +72,9 @@ async function consumeEvents(response, sessionID, handle, signal) {
   try {
     while (!signal.aborted) {
       const { done, value } = await reader.read(); if (done) break;
-      pending = (pending + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
-      if (pending.length > 4 * 1024 * 1024) throw new Error('OpenCode event exceeded the supported size.');
+      const chunk = decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+      pending += chunk;
+      if (pending.length > 128 * 1024 * 1024) throw new Error('OpenCode event exceeded the supported size.');
       let split;
       while ((split = pending.indexOf('\n\n')) >= 0) {
         const frame = pending.slice(0, split); pending = pending.slice(split + 2);
@@ -64,9 +87,10 @@ async function consumeEvents(response, sessionID, handle, signal) {
     if (!signal.aborted) throw new Error('OpenCode event connection closed during the task. Review its actions before retrying.');
   } finally { signal.removeEventListener('abort', abort); reader.releaseLock(); }
 }
-async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPrompt, signal, directory, timeoutMs = null, idleTimeoutMs = null, preparationTimeoutMs = 90000, onPermission, onQuestion, onEvent, onTextDelta, onSession, onRequest, onFailure, visualTools, readOnly = false, analysis = false, conversation = false, resumeSession, onCheckpoint, onRecovery, permissionRecovery, onCompactionContext, continuity, carriedUsage }) {
-  if (systemPrompt !== undefined && (typeof systemPrompt !== 'string' || systemPrompt.length > 8000)) throw new Error('Supply a bounded system instruction string.');
+async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPrompt, signal, directory, timeoutMs = null, idleTimeoutMs = 75000, preparationTimeoutMs = 90000, steps, onPermission, onQuestion, onEvent, onTextDelta, onSession, onRequest, onFailure, visualTools, readOnly = false, analysis = false, conversation = false, resumeSession, continueSession, continueParts, onCheckpoint, onRecovery, permissionRecovery, onCompactionContext, continuity, carriedUsage }) {
+  if (systemPrompt !== undefined && typeof systemPrompt !== 'string') throw new Error('Supply a valid system instruction string.');
   if (!runtime) throw new Error('OpenCode headless service is not initialized.');
+  const configuredSteps = normalizeAgentSteps(steps);
   if (readOnly && visualTools) throw new Error('Independent reviewer cannot attach execution tools.');
   const requestStarted = performance.now();
   const timed = new Set();
@@ -93,7 +117,9 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
   // Use the existing isolated catalog lane: queuing on the builder's lease deadlocks.
   // A greeting must not queue behind another task's independent review.
   // Its own worker is already warmed by the active-task keep-alive control.
-  const worker = (!readOnly || conversation) && runtime.forTask ? runtime.forTask(taskId, modelId) : runtime;
+  const worker = (!readOnly || conversation) && runtime.forTask
+    ? runtime.forTask(taskId, modelId, undefined, !readOnly && !conversation && Number.isFinite(configuredSteps) ? configuredSteps : undefined)
+    : runtime;
   let entered = false;
   const execute = () => worker.exclusive(requestSignal, async ({ api: rawApi, events, workdir, supportsAsyncPrompts = false, prepareLocation, markPrepared, verifyModel }) => {
     entered = true;
@@ -101,6 +127,59 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
     if (resumeSession && (readOnly || resumeSession.modelId !== modelId || resumeSession.variant !== (variant ?? null))) throw new Error('Retained native session does not match the selected model/reasoning.');
     const location = resumeSession?.directory || directory || workdir;
     const api = (endpoint, options = {}) => rawApi(endpoint, { ...options, directory: location });
+
+    // OpenCode's shell tool can return a running background command. The
+    // official runtime publishes the command result as a synthetic session
+    // message and resumes the session. Orvix must keep this same run open
+    // until those shell jobs settle; otherwise the first idle response would
+    // finish the task before the installer/test output existed.
+    async function waitForBackgroundShells() {
+      let sawBackground = false;
+      for (;;) {
+        if (requestSignal.aborted) requestSignal.throwIfAborted();
+        let listed;
+        try {
+          listed = await api(`/api/experimental/job?sessionID=${encodeURIComponent(sessionID)}&kind=shell&status=running`, { signal: requestSignal, timeoutMs: 15000 });
+        } catch (error) {
+          if (/HTTP 404|not found/i.test(String(error?.message ?? error))) return false;
+          if (requestSignal.aborted) requestSignal.throwIfAborted();
+          return sawBackground;
+        }
+        const running = Array.isArray(listed?.data) ? listed.data : [];
+        if (!running.length) return sawBackground;
+        if (!sawBackground) {
+          sawBackground = true;
+          onRecovery?.('A background command is still running. Orvix is keeping this task open and will continue when the command finishes.');
+        }
+        deadline.progress();
+        await abortableDelay(750, requestSignal);
+      }
+    }
+
+    async function refreshAfterBackground(previous) {
+      const previousID = previous?.info?.id ?? null;
+      let latest = previous;
+      const deadlineAt = Date.now() + 30000;
+      while (Date.now() < deadlineAt && !requestSignal.aborted) {
+        try {
+          const messages = await api(`/session/${sessionID}/message?limit=32`, { signal: requestSignal, timeoutMs: 15000 });
+          if (Array.isArray(messages)) {
+            const last = messages.findLast(message => message?.info?.role === 'assistant');
+            if (last?.info?.id && last.info.id !== previousID && last.info.time?.completed) {
+              latest = last;
+              const statuses = await api('/session/status', { signal: requestSignal, timeoutMs: 15000 });
+              if (!statuses?.[sessionID] || statuses[sessionID].type === 'idle') return last;
+            }
+          }
+        } catch (error) {
+          if (requestSignal.aborted) requestSignal.throwIfAborted();
+        }
+        deadline.progress();
+        await abortableDelay(500, requestSignal);
+      }
+      return latest;
+    }
+
     let sessionID, eventTask, eventFailure, visualBridge, failed = false, declinedPermissions = 0, pollTimer;
     const usageByMessage = new Map(resumeSession?.usageByMessage ?? []), repliedPermissions = new Set(), repliedQuestions = new Set();
     const finalizedTools = new Set(resumeSession?.finalizedTools ?? []), recoveredDenials = new Set(), questionAnswers = new Map();
@@ -122,7 +201,7 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
     }
     const eventController = new AbortController();
     const eventSignal = AbortSignal.any([eventController.signal, requestSignal]);
-    let promptSent = false, promptObserved = false, completePrompt, reportStopped = false, reportStopPromise, roundError, pendingPrompt;
+    let promptSent = false, promptObserved = false, completePrompt, reportStopped = false, reportStopPromise, roundError, pendingPrompt, firstModelContentReceived = false;
     const pendingTools = new Map(Object.entries(resumeSession?.pendingTools ?? {}));
     const checkpoint = (status, failure) => onCheckpoint?.({ version: 1, sessionID, directory: location, modelId, variant: variant ?? null,
       status, pendingPrompt, pendingTools: Object.fromEntries(pendingTools), completedTools, finalizedTools: [...finalizedTools], ...(continuity ? { continuity } : {}),
@@ -138,10 +217,10 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
     const progressLengths = new Map();
     const textParts = new Map();
     let promptComplete = new Promise(resolve => { completePrompt = resolve; });
-    const resetRound = () => { roundError = null; promptObserved = false; promptComplete = new Promise(resolve => { completePrompt = resolve; }); };
+    const resetRound = () => { roundError = null; promptObserved = false; firstModelContentReceived = false; promptComplete = new Promise(resolve => { completePrompt = resolve; }); };
     try {
       await prepareLocation?.(location,requestSignal);
-      await verifyModel?.(location, modelId, requestSignal, { refresh: !resumeSession });
+      await verifyModel?.(location, modelId, requestSignal, { refresh: !resumeSession && !continueSession });
       timing('location_ready');
       if (visualTools) {
         visualBridge = await visualTools({ acceptsImages: model.input.includes('image'), signal: requestSignal, workdir });
@@ -150,10 +229,25 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
       }
       timing('tools_ready');
       // Retain the official tool definitions for native free-model compatibility.
-      // Every tool requires a permission event; the read-only handler always rejects it.
-      const session = resumeSession
-        ? await api(`/session/${resumeSession.sessionID}`, { signal: requestSignal })
-        : await api('/session', { method: 'POST', body: { title: readOnly ? 'Orvix independent review' : 'Orvix agent task', permission: [{ permission: '*', pattern: '*', action: 'ask' }] }, signal: requestSignal });
+      // Builder sessions allow constant-true tools natively and deny unavailable ones;
+      // reads/writes/shell/MCP fall back to global '*:ask' so Orvix still gates them.
+      // Read-only sessions keep ask-all so every attempt is counted and rejected.
+      let continuedSession = false;
+      let session;
+      if (resumeSession) {
+        session = await api(`/session/${resumeSession.sessionID}`, { signal: requestSignal });
+      } else if (continueSession?.sessionID) {
+        try {
+          session = await api(`/session/${continueSession.sessionID}`, { signal: requestSignal });
+          if (session?.id === continueSession.sessionID) continuedSession = true;
+        } catch (error) {
+          if (requestSignal.aborted) throw error;
+          session = null;
+        }
+      }
+      if (!resumeSession && !continuedSession) {
+        session = await api('/session', { method: 'POST', body: { title: readOnly ? 'Orvix independent review' : 'Orvix agent task', permission: readOnly ? [{ permission: '*', pattern: '*', action: 'ask' }] : nativeSessionPermissions() }, signal: requestSignal });
+      }
       sessionID = session?.id;
       timing('session_ready');
       if (typeof sessionID !== 'string' || !/^[\w-]+$/.test(sessionID)) throw new Error('OpenCode did not create a valid session.');
@@ -205,6 +299,7 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
         if (assistantIds.has(props.messageID ?? progressPart?.messageID)) {
           if ((event.type === 'message.part.delta' && props.delta?.length) || (['text', 'reasoning'].includes(progressPart?.type) && progressPart.text?.length)
             || progressPart?.type === 'tool' && progressPart.state?.status === 'running') {
+            firstModelContentReceived = true;
             recordPreparation(); timing('first_model_content');
           }
           if (onTextDelta && progressPart?.type === 'text' && !progressPart.ignored && !progressPart.synthetic) {
@@ -261,10 +356,11 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
         if (event.type === 'session.compacted' && !readOnly && !reportStopped && !requestSignal.aborted && onCompactionContext) {
           // noReply stores context without starting another model generation.
           // Rehydrate exact current instructions, not a model's approximation.
+          // This is Orvix task state, not a second compaction summary.
           const text = onCompactionContext();
           await api(`/session/${sessionID}/message`, { method: 'POST', body: { messageID: newMessageID(), noReply: true,
             model: { providerID: 'opencode', modelID: modelId.slice('opencode/'.length) }, agent: 'build',
-            parts: [{ type: 'text', text: 'Retained Orvix task context after compaction (honor latest human steering):\n' + text }] }, signal: requestSignal });
+            parts: [{ type: 'text', text: 'Current Orvix task state after compaction (authoritative; latest human request and steering take precedence):\n' + text }] }, signal: requestSignal });
           checkpoint('running');
         }
         const part = props.part;
@@ -370,10 +466,11 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
       };
       if (supportsAsyncPrompts && !readOnly) pollTimer = setTimeout(poll, 30000);
       // Keep the official built-in agent and its real tools. Orvix is the client and approval UI.
+      const activeParts = continuedSession && Array.isArray(continueParts) && continueParts.length ? continueParts : parts;
       const body = {
         messageID: newMessageID(),
         model: { providerID: 'opencode', modelID: modelId.slice('opencode/'.length) }, agent: conversation ? 'orvix_conversation' : readOnly&&analysis?'orvix_review':'build', ...(variant ? { variant } : {}),
-        parts,
+        parts: activeParts,
         ...(systemPrompt ? { system: systemPrompt } : {}),
       };
       if (continuity && onCompactionContext) body.parts = [...parts, { type: 'text', text: 'Latest authoritative task instructions and steering before continuation:\n' + onCompactionContext() }];
@@ -394,6 +491,14 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
           const recorded = await reconcileUntilConnected();
           if (recorded.idle) {
             if (pendingTools.size) throw new Error('A retained native tool has an unknown outcome. Reconnection preserved its history; inspect the interrupted operation before authorizing more work.');
+            if (isCorruptedSessionError(resumeSession.failure)) {
+              const corrupted = providerError(resumeSession.failure.message || 'Upstream request failed: missing role field (HTTP 400).', {
+                statusCode: resumeSession.failure.statusCode ?? 400,
+                code: resumeSession.failure.code,
+              });
+              corrupted.providerFailure = true;
+              throw corrupted;
+            }
             if (recorded.last?.info?.error) {
               if (recorded.last.info.error.name === 'MessageAbortedError') submit = true;
               else try { decodeReply(recorded.last, model); } catch (error) {
@@ -406,7 +511,11 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
               }
             } else submit = !recorded.last?.info?.time?.completed || recorded.last.info.finish === 'tool-calls';
           }
-          if (submit) { resetRound(); body.parts = [{ type: 'text', text: 'Resume the authorized task from this retained session. Reconcile current files and recorded tool outcomes first. Do not repeat completed edits/commands or infer success for an interrupted operation. Continue only remaining work under the latest user instructions.\n\nCurrent Orvix context:\n' + parts.filter(part => part.type === 'text').map(part => part.text).join('\n') }]; }
+          if (submit) {
+            resetRound();
+            const resumeParts = Array.isArray(continueParts) && continueParts.length ? continueParts : parts;
+            body.parts = [{ type: 'text', text: 'Resume the authorized task from this retained session. Reconcile current files and recorded tool outcomes first. Do not repeat completed edits/commands or infer success for an interrupted operation. Continue only remaining work under the latest user instructions.\n\nCurrent request:\n' + resumeParts.filter(part => part.type === 'text').map(part => part.text).join('\n') }];
+          }
         }
         let retry = 0;
         for (;;) {
@@ -425,10 +534,33 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
               }
               checkpoint('submitted');
             }
-            await abortable(Promise.race([promptComplete, watchFailure]), requestSignal);
+            let prefillHeartbeat = null;
+            const prefillStarted = Date.now();
+            if (!readOnly && onRecovery) {
+              prefillHeartbeat = setInterval(() => {
+                if (firstModelContentReceived || requestSignal.aborted) {
+                  clearInterval(prefillHeartbeat);
+                  prefillHeartbeat = null;
+                  return;
+                }
+                const elapsed = Math.round((Date.now() - prefillStarted) / 1000);
+                if (elapsed >= 10 && elapsed % 10 === 0) {
+                  onRecovery(`Model is evaluating context and preparing response (${elapsed}s elapsed)...`);
+                }
+              }, 5000);
+            }
+            try {
+              await abortable(Promise.race([promptComplete, watchFailure]), requestSignal);
+            } finally {
+              if (prefillHeartbeat) clearInterval(prefillHeartbeat);
+            }
             if (roundError) throw roundError;
             const messages = await api(`/session/${sessionID}/message${latestAssistant ? '/' + latestAssistant.id : '?limit=128'}`, { signal: requestSignal, timeoutMs: 30000 });
             data = Array.isArray(messages) ? messages.findLast(message => message.info?.role === 'assistant') : messages;
+            if (!readOnly && !conversation && !reportStopped) {
+              const waitedForBackground = await waitForBackgroundShells();
+              if (waitedForBackground) data = await refreshAfterBackground(data);
+            }
             if (!reportStopped) {
               const decoded = decodeReply(data, model);
               const feedback = !readOnly && declinedPermissions && completedTools === lastDenialAt ? permissionRecovery?.() : null;
@@ -488,12 +620,14 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
       // Compaction can be denied by Zen even when the builder is accepted.
       // Confirm the failed agent from authoritative history, never from the
       // generic 403 text alone. Never roll over an uncertain tool operation.
-      if (!readOnly && !reportStopped && !requestSignal.aborted && sessionID && details(failure).kind === 'access') {
+      const corruptedSessionFailure = isCorruptedSessionError(failure);
+      if (!readOnly && !reportStopped && !requestSignal.aborted && sessionID && (details(failure).kind === 'access' || corruptedSessionFailure)) {
         try {
-          const messages = await api(`/session/${sessionID}/message?limit=128`, { signal: requestSignal, timeoutMs: 15000 });
+          const messages = await api(`/session/${sessionID}/message?limit=128`, { signal: requestSignal, timeoutMs: 30000 });
           const text = Array.isArray(messages) ? compactionCheckpoint(messages, failure, Object.fromEntries(pendingTools)) : null;
           if (text) failure.nativeContinuation = { text, sourceSessionID: sessionID, directory: location,
-            completedTools, usage: { ...usageTotal } };
+            completedTools, usage: { ...usageTotal },
+            reason: corruptedSessionFailure ? 'native_session_corrupted' : 'native_compaction_access_rejected' };
         } catch { /* Unconfirmed history cannot authorize another execution. */ }
       }
       checkpoint(signal?.aborted ? 'stopped' : 'failed', eventFailure || error);
@@ -535,7 +669,7 @@ async function runOpenCodeAttempt({ taskId, modelId, variant, parts, systemPromp
   } finally { preparation?.dispose(); deadline.dispose(); }
 }
 async function runOpenCodeSession(options) {
-  let current = options, recovered = false;
+  let current = options, recovered = false, rollovers = 0;
   const started = Date.now();
   for (;;) {
     try {
@@ -543,18 +677,24 @@ async function runOpenCodeSession(options) {
     } catch (error) {
       const next = error.nativeContinuation;
       if (!next || options.signal?.aborted) throw error;
-      // Repeated rejection without new completed work is not progress.
-      if (recovered && !next.completedTools) { options.onFailure?.(error); throw error; }
+      // Repeated rejection without new completed work (or >3 rollovers) is not progress.
+      if ((recovered && !next.completedTools) || rollovers >= 3) { options.onFailure?.(error); throw error; }
       const remaining = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs - (Date.now() - started) : options.timeoutMs;
       if (Number.isFinite(remaining) && remaining <= 0) { options.onFailure?.(error); throw error; }
-      const continuity = { sourceSessionID: next.sourceSessionID, reason: 'native_compaction_access_rejected', kind: 'local_checkpoint' };
+      const continuityReason = next.reason ?? 'native_compaction_access_rejected';
+      const continuity = { sourceSessionID: next.sourceSessionID, reason: continuityReason, kind: 'local_checkpoint' };
       await options.onEvent?.({ type: 'orvix.compaction.recovered', properties: continuity });
-      options.onRecovery?.('OpenCode rejected its conversation summary. Continuing the same task from a local checkpoint in a fresh native session; completed files and recorded actions are retained.');
-      current = { ...options, resumeSession: undefined, directory: next.directory, timeoutMs: remaining, continuity, carriedUsage: next.usage,
+      options.onRecovery?.(
+        continuityReason === 'native_session_corrupted'
+          ? 'The upstream session history hit a schema error (missing role field). Continuing the same task in a fresh session from a local checkpoint; completed files and recorded actions are retained.'
+          : 'OpenCode rejected its conversation summary. Continuing the same task from a local checkpoint in a fresh native session; completed files and recorded actions are retained.'
+      );
+      current = { ...options, resumeSession: undefined, continueSession: undefined, directory: next.directory, timeoutMs: remaining, continuity, carriedUsage: next.usage,
         parts: [...options.parts, { type: 'text', text: 'Continue only the remaining authorized work. Do not restart the task.\n'
           + 'Source native session: ' + next.sourceSessionID + '\n' + next.text
           + '\n\nCurrent authoritative Orvix context (takes precedence over historical records):\n' + (options.onCompactionContext?.() ?? '') }] };
       recovered = true;
+      rollovers += 1;
     }
   }
 }

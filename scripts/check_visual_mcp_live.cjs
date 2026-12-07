@@ -23,7 +23,7 @@ let bridge;
   const ref = imageStore.savePreview('live', 'visual', 'asset', canvas.toBuffer('image/jpeg', 80));
   let calls = 0;
   const factory = args => createVisualMcp({ definitions: visualToolDefinitions, imageStore, signal, acceptsImages: args.acceptsImages,
-    call: async name => { assert.equal(name, 'read_visual_asset'); calls++; return { images: [ref], note: 'Describe the visible shapes and colours. No textual answer is supplied.' }; } });
+    call: async name => { assert.equal(name, 'read_image'); calls++; return { images: [ref], note: 'Describe the visible shapes and colours. No textual answer is supplied.' }; } });
   bridge = await factory({ acceptsImages: true });
   await runtime.exclusive(signal, async ({ api }) => {
     const connected = await api('/mcp', { method: 'POST', body: { name: 'orvix_visual', config: bridge.config }, signal });
@@ -45,7 +45,7 @@ let bridge;
     if (!model) results.modelCheck = 'unavailable: current free catalog advertises no vision models';
     else {
       const reply = await runOpenCodeSession({ modelId: model.id, directory: root, signal, timeoutMs: 120000,
-        parts: [{ type: 'text', text: 'Call orvix_visual_read_visual_asset with file "fixture.png" exactly once. Then describe the colours and shape visible in the image returned by that tool in one short sentence. Do not use shell or other tools.' }],
+        parts: [{ type: 'text', text: 'Call orvix_visual_read_image with file "fixture.png" exactly once. Then describe the colours and shape visible in the image returned by that tool in one short sentence. Do not use shell or other tools.' }],
         visualTools: factory, onPermission: async request => String(request.permission).startsWith('orvix_visual_') });
       assert.ok(calls > 0, 'Model did not call the visual tool');
       assert.match(reply.text, /blue/i); assert.match(reply.text, /yellow|gold/i); assert.match(reply.text, /circle|circular|round/i);

@@ -26,9 +26,9 @@ for (const run of report.runs) {
     for (const file of fs.readdirSync(dir).filter(file => file.endsWith('.json'))) {
       const record = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
       if (record.kind !== 'tool') continue;
-      if (record.name === 'read' || record.name === 'read_agent_skill') reads.push({ name: record.name, input: record.input, outputHash: record.outputHash });
-      if (record.name === 'orvix_visual_find_visual_assets') assets.push(record.input);
-      if (record.name === 'orvix_visual_set_design_brief') briefs.push(record.input);
+      if (['read', 'read_skill', 'read_agent_skill'].includes(record.name)) reads.push({ name: record.name, input: record.input, outputHash: record.outputHash });
+      if (['orvix_visual_find_images', 'find_images', 'orvix_visual_find_visual_assets', 'find_visual_assets'].includes(record.name)) assets.push(record.input);
+      if (['orvix_visual_design_brief', 'design_brief', 'orvix_visual_set_design_brief', 'set_design_brief'].includes(record.name)) briefs.push(record.input);
       if (record.failed) failures.push({ name: record.name, input: record.input });
     }
   }

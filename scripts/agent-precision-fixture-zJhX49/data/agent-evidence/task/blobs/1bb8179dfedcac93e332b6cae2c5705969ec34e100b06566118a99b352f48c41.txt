@@ -1,1 +1,0 @@
-Error: Acceptance planning is unavailable; no change was made: Requirement refinement must return 1 to 12 requirements.

@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { redactApiKeys } = require('./api-key-check.cjs');
+const { writeRawAtomic } = require('./durable-store.cjs');
 const { createTaskContract, contractContext } = require('./task-contract.cjs');
 const { listSkills } = require('./skill-library.cjs');
 const { cleanComposition } = require('./design-composition.cjs');
@@ -10,20 +11,17 @@ const skillIds = new Set(listSkills().map(skill => skill.id));
 const idPattern = /^[\w-]{1,100}$/;
 const short = (value, limit) => redactApiKeys(String(value ?? '').trim()).slice(0, limit);
 
+const MEMORY_COALESCE_MS = 4000;
+
 function createTaskMemoryStore(app) {
   const base = path.join(app.getPath('userData'), 'agent-memory');
   fs.mkdirSync(base, { recursive: true });
+  const pendingWrites = new Map();
   function file(taskId) {
     if (typeof taskId !== 'string' || !idPattern.test(taskId)) throw new Error('Invalid task ID.');
     return path.join(base, `${taskId}.json`);
   }
-  function read(taskId) {
-    try {
-      const value = JSON.parse(fs.readFileSync(file(taskId), 'utf8'));
-      return value?.version === 1 && value.taskId === taskId ? value : null;
-    } catch { return null; }
-  }
-  function write(taskId, value) {
+  function performWrite(taskId, value) {
     const target = file(taskId);
     const safe = {
       version: 1, taskId,
@@ -41,9 +39,21 @@ function createTaskMemoryStore(app) {
       activeWorkspace: typeof value.activeWorkspace === 'string' && value.activeWorkspace.trim() ? short(value.activeWorkspace, 2000) : undefined,
       changedFiles: (Array.isArray(value.changedFiles) ? value.changedFiles : []).slice(0, 30).map(item => short(item, 350)),
       checks: (Array.isArray(value.checks) ? value.checks : []).slice(-5).map(item => short(item, 500)),
-      designProfile: ['none', 'normal', 'medium', 'max'].includes(value.designProfile) ? value.designProfile : undefined,
-      skillPermissions: { explicitIds: [...new Set((value.skillPermissions?.explicitIds ?? []).filter(id => skillIds.has(id)))].slice(0, skillIds.size) },
+      designProfile: ['none', 'normal', 'medium', 'max', 'app'].includes(value.designProfile) ? value.designProfile : undefined,
+      skillPermissions: {
+        explicitIds: [...new Set((value.skillPermissions?.explicitIds ?? []).filter(id => skillIds.has(id)))].slice(0, skillIds.size),
+        revokedIds: [...new Set((value.skillPermissions?.revokedIds ?? []).filter(id => skillIds.has(id)))].slice(0, skillIds.size),
+        revokeAll: value.skillPermissions?.revokeAll === true,
+        revokeWebsite: value.skillPermissions?.revokeWebsite === true,
+        conflict: value.skillPermissions?.conflict === true,
+      },
       designReview: value.designReview ? JSON.parse(redactApiKeys(JSON.stringify(value.designReview))) : undefined,
+      compaction: value.compaction && typeof value.compaction.summary === 'string' && value.compaction.summary.trim() ? {
+        summary: short(value.compaction.summary, 12000),
+        createdAt: Number(value.compaction.createdAt) || Date.now(),
+        reason: short(value.compaction.reason, 40),
+        tailMessages: Math.max(0, Number(value.compaction.tailMessages) || 0),
+      } : undefined,
       usageStages: Array.isArray(value.usageStages) ? value.usageStages.map(item => ({
         stage: short(item.stage, 100), durationMs: Math.max(0, Number(item.durationMs) || 0), recordedAt: Number(item.recordedAt) || 0,
         usage: item.usage ? Object.fromEntries(Object.entries(item.usage).filter(([, amount]) => typeof amount === 'number' && Number.isFinite(amount) && amount >= 0)) : null,
@@ -63,16 +73,60 @@ function createTaskMemoryStore(app) {
       })),
       updatedAt: Date.now(),
     };
-    const temp = `${target}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(safe), { mode: 0o600 });
-    for (let attempt = 0; ; attempt++) {
-      try { fs.renameSync(temp, target); break; }
-      catch (error) {
-        if (!['EPERM', 'EACCES', 'EBUSY'].includes(error?.code) || attempt >= 5) throw error;
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15 * (attempt + 1));
-      }
-    }
+    writeRawAtomic(target, JSON.stringify(safe));
     return safe;
+  }
+  function flush(taskId) {
+    const entry = pendingWrites.get(taskId);
+    if (!entry) return null;
+    if (entry.timer) clearTimeout(entry.timer);
+    pendingWrites.delete(taskId);
+    return performWrite(taskId, entry.value);
+  }
+  function flushAll() {
+    for (const taskId of [...pendingWrites.keys()]) {
+      try { flush(taskId); } catch {}
+    }
+  }
+  function read(taskId) {
+    if (pendingWrites.has(taskId)) flush(taskId);
+    try {
+      const value = JSON.parse(fs.readFileSync(file(taskId), 'utf8'));
+      return value?.version === 1 && value.taskId === taskId ? value : null;
+    } catch { return null; }
+  }
+  function write(taskId, value, options = {}) {
+    file(taskId);
+    if (options?.defer === true) {
+      const existing = pendingWrites.get(taskId);
+      const snapshot = value && typeof value === 'object' ? {
+        ...value,
+        recentRequests: Array.isArray(value.recentRequests) ? [...value.recentRequests] : value.recentRequests,
+        recentActions: Array.isArray(value.recentActions) ? [...value.recentActions] : value.recentActions,
+        workspaces: Array.isArray(value.workspaces) ? [...value.workspaces] : value.workspaces,
+        changedFiles: Array.isArray(value.changedFiles) ? [...value.changedFiles] : value.changedFiles,
+        checks: Array.isArray(value.checks) ? [...value.checks] : value.checks,
+        loadedSkills: Array.isArray(value.loadedSkills) ? [...value.loadedSkills] : value.loadedSkills,
+        savedEvidence: Array.isArray(value.savedEvidence) ? [...value.savedEvidence] : value.savedEvidence,
+        evidence: Array.isArray(value.evidence) ? [...value.evidence] : value.evidence,
+      } : {};
+      if (existing) {
+        existing.value = snapshot;
+        return snapshot;
+      }
+      const timer = setTimeout(() => {
+        try { flush(taskId); } catch {}
+      }, MEMORY_COALESCE_MS);
+      timer.unref?.();
+      pendingWrites.set(taskId, { value: snapshot, timer });
+      return snapshot;
+    }
+    const existing = pendingWrites.get(taskId);
+    if (existing) {
+      if (existing.timer) clearTimeout(existing.timer);
+      pendingWrites.delete(taskId);
+    }
+    return performWrite(taskId, value);
   }
   function context(memory, { designProfile } = {}) {
     if (!memory) return '';
@@ -93,8 +147,16 @@ function createTaskMemoryStore(app) {
       memory.evidence?.length ? `Recorded check evidence:\n${memory.evidence.map(item => `- ${item.status}${item.stale ? ' (stale)' : ''}: ${item.label} [${item.phase}]`).join('\n')}` : '',
     ].filter(Boolean).join('\n\n');
   }
-  function forget(taskId) { try { fs.unlinkSync(file(taskId)); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
+  function forget(taskId) {
+    const existing = pendingWrites.get(taskId);
+    if (existing) {
+      if (existing.timer) clearTimeout(existing.timer);
+      pendingWrites.delete(taskId);
+    }
+    try { fs.unlinkSync(file(taskId)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
   function recentDesigns(taskId, limit = 4) {
+    flushAll();
     // Only bounded art-direction and observed structure notes cross tasks. Conversation
     // text, replies, project paths and screenshots remain private to each task.
     let candidates = [];
@@ -124,13 +186,13 @@ function createTaskMemoryStore(app) {
         && !(['stopped', 'failed'].includes(value.status) && views.length)) continue;
       result.push({ taskId: value.taskId, ...(views.length ? {observedComposition:{version:1,views}} : {}), brief: {
         audience: short(brief.audience, 500), direction: short(brief.direction, 1500),
-        signature: short(brief.signature, 700), storyboard: short(brief.storyboard, 1800),
+        signature: short(brief.signature, 700), motion: short(brief.motion, 700), storyboard: short(brief.storyboard, 1800),
       } });
       if (result.length >= Math.min(8, Math.max(1, limit))) break;
     }
     return result;
   }
-  return { read, write, context, forget, recentDesigns };
+  return { read, write, flush, flushAll, context, forget, recentDesigns };
 }
 
 module.exports = { createTaskMemoryStore };

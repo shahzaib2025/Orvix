@@ -70,8 +70,9 @@ export function formatFastPcContext(snapshot: PcSnapshot | null): string {
     moreTabs: Math.max(0, snapshot.BrowserContext.totalTabs - Math.min(snapshot.BrowserContext.totalTabs, 8)),
   }) : 'Unavailable';
 
+  const observedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   return `
-CURRENT PC STATE & WORKING MEMORY (ANSWER INSTANTLY WITHOUT TOOLS):
+CURRENT PC STATE & WORKING MEMORY (SNAPSHOT AT ${observedAt} — CALL get_pc_status OR system_control FOR LIVE PRECISION):
 - Active App & File: ${activeApp}${winState}${dwellStr}${otherStr}
 - Playing Media: ${mediaStr}${volStr}
 - Browser tabs: ${browserStr || "No browser monitor report"}. Use browser_act for Chrome tabs; identify the actual target, never substitute another app.

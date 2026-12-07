@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TinyAgentListing, TinyAgentRule, TinyPredicate, TinyCondition, TinyAction, TinySchedule, TinyPolicy, TinyPreview, TinyChangeTrigger } from '../desktop';
-import { Activity, Bell, Check, ChevronRight, Clock3, Copy, Compass, Pause, Play, Plus, Search, ShieldAlert, ShieldCheck, Sparkles, Trash2, X, Workflow } from 'lucide-react';
+import { Activity, Bell, Check, ChevronRight, Clock3, Copy, Pause, Play, Plus, Search, ShieldAlert, ShieldCheck, Sparkles, Trash2, X, Workflow } from 'lucide-react';
 import { subscribeTinyAgentListing } from '../tinyAgentSubscription';
 import { signalNames, numeric, boolean, comparisons, actionNames, defaultSchedule, defaultPolicy, newRow, flatten, describe, describeCondition, templates } from '../tinyAgentCatalog';
 import TinyChangeControls, { defaultChangeTrigger, describeChange } from './TinyChangeControls';
@@ -25,13 +25,86 @@ function scheduleLabel(s?: TinySchedule) {
 function Preview({ data }: { data: TinyPreview }) {
   return <div className="tiny-preview" aria-label="Condition preview" role="status"><strong>{data.reason}</strong><div className="tiny-preview-meta">{data.nextRunAt && <span>Next eligible time: {new Date(data.nextRunAt).toLocaleString()}</span>}<span>{data.runsToday} runs today</span>{data.result && data.holdRemaining > 0 && <span>Hold: {Math.ceil(data.holdRemaining)}s remaining</span>}{data.deferred && <span>Notification waiting for delivery</span>}</div>{data.watches?.map((w,i) => <div className="tiny-preview-condition" key={i}><span>{w.actual === null ? '?' : w.pending ? '…' : '✓'}</span><div><strong>{signalNames[w.signal]}{w.target ? ' · '+w.target : ''}</strong><small>{w.actual === null ? 'Unavailable or stale' : 'Baseline: '+String(w.baseline)+' · Current: '+String(w.actual)}{w.pending ? ' · Settling: '+Math.ceil(w.settleRemaining*10)/10+'s' : ''}</small></div></div>)}{data.conditions.map((p,i) => <div className={`tiny-preview-condition ${p.result === null ? 'unknown' : p.result ? 'pass' : 'fail'}`} key={i}><span>{p.result === null ? '?' : p.result ? '✓' : '○'}</span><div><strong>{describe(p)}</strong><small>{p.actual !== null ? `Observed: ${typeof p.actual === 'number' ? Math.round(p.actual*10)/10 : String(p.actual)}` : p.reason}</small></div></div>)}</div>;
 }
+function sameTinyPreview(a: TinyPreview | undefined, b: TinyPreview): boolean {
+  if (!a) return false;
+  if (
+    a.result !== b.result ||
+    a.reason !== b.reason ||
+    a.holdRemaining !== b.holdRemaining ||
+    a.nextRunAt !== b.nextRunAt ||
+    a.deferred !== b.deferred ||
+    a.runsToday !== b.runsToday ||
+    a.focusDay !== b.focusDay
+  ) return false;
+  const aw = a.watches ?? [];
+  const bw = b.watches ?? [];
+  if (aw.length !== bw.length) return false;
+  for (let i = 0; i < aw.length; i += 1) {
+    if (
+      aw[i].signal !== bw[i].signal ||
+      aw[i].target !== bw[i].target ||
+      aw[i].actual !== bw[i].actual ||
+      aw[i].baseline !== bw[i].baseline ||
+      aw[i].pending !== bw[i].pending ||
+      aw[i].settleRemaining !== bw[i].settleRemaining
+    ) return false;
+  }
+  if (a.conditions.length !== b.conditions.length) return false;
+  for (let i = 0; i < a.conditions.length; i += 1) {
+    if (
+      a.conditions[i].actual !== b.conditions[i].actual ||
+      a.conditions[i].result !== b.conditions[i].result ||
+      a.conditions[i].reason !== b.conditions[i].reason
+    ) return false;
+  }
+  return true;
+}
+
 function LiveTinyPreview({ruleId}:{ruleId:string}) {
   const [value,setValue]=useState<TinyPreview>();
-  useEffect(()=>{let live=true,busy=false;const refresh=async()=>{if(busy||document.hidden)return;busy=true;try{const next=await window.orvixDesktop?.previewTinyAgent(ruleId);if(live&&next)setValue(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next);}catch{}finally{busy=false;}};void refresh();const timer=setInterval(()=>void refresh(),1500);return()=>{live=false;clearInterval(timer);};},[ruleId]);
+  useEffect(()=>{
+    let live=true,busy=false,pending=false,countdownTimer:ReturnType<typeof setTimeout>|null=null;
+    const clearCountdown=()=>{if(countdownTimer!==null){clearTimeout(countdownTimer);countdownTimer=null;}};
+    const scheduleCountdown=(preview?:TinyPreview)=>{
+      clearCountdown();
+      const needsTick=Boolean(preview&&((preview.holdRemaining>0&&preview.result)||preview.watches?.some(w=>w.pending)));
+      if(!live||!needsTick)return;
+      countdownTimer=setTimeout(()=>{countdownTimer=null;if(live&&!document.hidden)void refresh();},1000);
+    };
+    const refresh=async()=>{
+      if(document.hidden||busy){pending=true;return;}
+      busy=true;
+      pending=false;
+      try{
+        const next=await window.orvixDesktop?.previewTinyAgent(ruleId);
+        if(live&&next){
+          setValue(previous=>sameTinyPreview(previous,next)?previous:next);
+          scheduleCountdown(next);
+        }
+      }catch{}finally{
+        busy=false;
+        if(live&&pending&&!document.hidden)void refresh();
+      }
+    };
+    const onVisible=()=>{if(!document.hidden)void refresh();};
+    void refresh();
+    const off=window.orvixDesktop?.onTinyAgentEvent?.(event=>{
+      if(!live)return;
+      if(event.ruleId&&event.ruleId!==ruleId&&event.kind!=='snapshot'&&event.kind!=='sync')return;
+      void refresh();
+    });
+    document.addEventListener('visibilitychange',onVisible);
+    return()=>{
+      live=false;
+      clearCountdown();
+      off?.();
+      document.removeEventListener('visibilitychange',onVisible);
+    };
+  },[ruleId]);
   return value?<Preview data={value}/>:null;
 }
 function Countdown({endsAt}:{endsAt:number}) { const [now,setNow]=useState(Date.now());useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[]);return <>Shutdown in {Math.max(0,Math.ceil((endsAt-now)/1000))}s</>; }
-export default function TinyAgentsWorkbench({ initialRuleId = null, selectionRequest = 0, onWorld }: { initialRuleId?: string | null; selectionRequest?: number; onWorld?: () => void }) {
+export default function TinyAgentsWorkbench({ initialRuleId = null, selectionRequest = 0 }: { initialRuleId?: string | null; selectionRequest?: number; onWorld?: () => void }) {
   const [data,setData] = useState<TinyAgentListing>({ rules: [], history: [], shutdownPending: null });
   const [selectedId,setSelectedId] = useState<string | null>(initialRuleId), [search,setSearch] = useState('');
   const [editor,setEditor] = useState<Editor | null>(null), [error,setError] = useState(''), [deleting,setDeleting] = useState(false);
@@ -91,7 +164,7 @@ export default function TinyAgentsWorkbench({ initialRuleId = null, selectionReq
     <header className="tiny-heading">
       <div className="tiny-hero-copy"><span className="tiny-eyebrow"><span /> LOCAL AUTOMATION, THOUGHTFULLY CONTROLLED</span><h1>Tiny Agents<span className="tiny-title-dot" aria-hidden="true">.</span></h1><p>Small agents. Considered work. Monitor your PC and build useful workflows, with every action on your terms.</p><div className="tiny-hero-trust"><span><ShieldCheck size={14}/>Review before execution</span><span><Activity size={14}/>Follow every step</span></div></div>
       <div className="tiny-signal-art" aria-hidden="true"><div className="tiny-signal-orbit"/><div className="tiny-signal-core"><Workflow size={30} strokeWidth={1.3}/></div><span className="tiny-signal-node tiny-signal-observe"><Activity size={15}/>Observe</span><span className="tiny-signal-node tiny-signal-review"><ShieldCheck size={15}/>Review</span><span className="tiny-signal-node tiny-signal-execute"><Check size={15}/>Execute</span></div>
-      <div className="tiny-heading-actions">{onWorld && <button className="tiny-test-notice" onClick={onWorld}><Compass size={15}/>Visit island</button>}<button className="tiny-test-notice" disabled={!bridge || testing} onClick={()=>void testNotification()}><Bell size={16}/>{testing ? 'Sending…' : 'Test notification'}</button><button className="tiny-test-notice" aria-expanded={showTemplates} onClick={()=>setShowTemplates(!showTemplates)}><Sparkles size={16}/>Templates</button><button disabled={!bridge} className="tiny-primary" onClick={()=>openEditor()}><Plus size={17}/>New tiny agent</button></div>
+      <div className="tiny-heading-actions"><button className="tiny-test-notice" disabled={!bridge || testing} onClick={()=>void testNotification()}><Bell size={16}/>{testing ? 'Sending…' : 'Test notification'}</button><button className="tiny-test-notice" aria-expanded={showTemplates} onClick={()=>setShowTemplates(!showTemplates)}><Sparkles size={16}/>Templates</button><button disabled={!bridge} className="tiny-primary" onClick={()=>openEditor()}><Plus size={17}/>New tiny agent</button></div>
     </header>
     <div className="tiny-overview"><nav className="tiny-section-nav" aria-label="Tiny Agents sections"><a href="#tiny-workflows"><Workflow size={14}/>Workshop</a><a href="#tiny-monitors"><Activity size={14}/>Monitors</a><a href="#tiny-protection"><ShieldCheck size={14}/>Protection</a><a href="#tiny-activity"><Clock3 size={14}/>Activity</a></nav><div className="tiny-overview-note"><span/>Your rules. Your approval.</div></div>
     <div className="tiny-stats" aria-label="Monitor summary"><div><span className="tiny-stat-icon"><Activity size={18}/></span><strong>{active}</strong><span>Enabled monitors</span></div><div><span className="tiny-stat-icon"><Pause size={18}/></span><strong>{data.rules.length-active-drafts}</strong><span>Paused monitors</span></div><div><span className="tiny-stat-icon"><Sparkles size={18}/></span><strong>{drafts}</strong><span>Awaiting review</span></div></div>

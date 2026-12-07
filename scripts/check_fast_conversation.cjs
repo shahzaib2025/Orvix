@@ -75,7 +75,7 @@ test('fresh connection restores conversation metadata; reconnect latches setting
   const out=await require('esbuild').build({entryPoints:[path.join(__dirname,'../src/fastVoice.ts')],bundle:true,platform:'node',format:'cjs',write:false,logLevel:'silent',plugins:[{name:'controlled-live',setup(build){build.onResolve({filter:/^@google\/genai$/},()=>({path:'sdk',namespace:'fixture'}));build.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:stub,loader:'js'}));}}]});
   const mod=new Module(__filename,module);mod.paths=module.paths;mod._compile(out.outputFiles[0].text,__filename);
   let enabled=true;global.connectionFixture={configs:[],sent:[]};
-  global.window={setTimeout,clearTimeout,orvixDesktop:{createLiveToken:async()=>({token:'fixture',model:'gemini-3.8-live'}),getFastSettings:async()=>({conversationRefinementEnabled:enabled}),getPcSnapshot:async()=>null}};
+  global.window={setTimeout,clearTimeout,orvixDesktop:{createLiveToken:async()=>({token:'fixture',model:'gemini-4-live'}),getFastSettings:async()=>({conversationRefinementEnabled:enabled}),getPcSnapshot:async()=>null}};
   const voice=new mod.exports.FastVoiceSession([{role:'user',text:'Reply in English'},{role:'assistant',text:'Unfinished reply',delivery:'interrupted'}],{onStatus(){},onTranscript(){}});voice.stopped=false;
   await voice.connect(0);assert.equal(voice.sessionLanguage,'en');assert.match(connectionFixture.configs[0].systemInstruction,/professional desktop assistant/);assert.match(JSON.stringify(connectionFixture.sent),/Interrupted reply/);assert.match(JSON.stringify(connectionFixture.sent),/pendingClarification/);
   enabled=false;await voice.connect(0);assert.equal(voice.conversationRefinementEnabled,true);
@@ -107,9 +107,9 @@ test('exhausted plan recovery publishes an unfinished report and blocks further 
 });
 test('Live token recovery excludes only configured limited credentials and exposes no raw key',async()=>{
  const vm=require('node:vm'),crypto=require('node:crypto'),isolated={exports:{}},used=[];
- vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../electron/live-auth.cjs'),'utf8'),{module:isolated,process:{env:{GEMINI_API_KEY_A:'synthetic-key-a',GEMINI_API_KEY_B:'synthetic-key-b',GEMINI_API_KEY_PRIORITY:'A,B'}},require:name=>name==='@google/genai'?{GoogleGenAI:class{constructor({apiKey}){used.push(apiKey);this.authTokens={create:async()=>({name:'ephemeral-fixture'})};}}}:require(name)});
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../electron/live-auth.cjs'),'utf8'),{module:isolated,process:{env:{GEMINI_API_KEY_A:'synthetic-key-a',GEMINI_API_KEY_B:'synthetic-key-b',GEMINI_API_KEY_PRIORITY:'A,B'}},require:name=>name==='./google-genai.cjs'?{googleGenAI:({apiKey})=>{used.push(apiKey);return {authTokens:{create:async()=>({name:'ephemeral-fixture'})}};}}:require(name)});
  const api=isolated.exports,first=await api.createLiveToken('Fast');
- assert.equal(first.model,'gemini-3.8-live');assert.equal(first.remainingKeys,1);assert.equal(first.keyId,crypto.createHash('sha256').update('synthetic-key-a').digest('hex').slice(0,16));
+ assert.equal(first.model,'gemini-4-live');assert.equal(first.remainingKeys,1);assert.equal(first.keyId,crypto.createHash('sha256').update('synthetic-key-a').digest('hex').slice(0,16));
  const second=await api.createLiveToken('Fast','LOW',{excludedKeyIds:[first.keyId]});assert.equal(second.remainingKeys,0);assert.deepEqual(used,['synthetic-key-a','synthetic-key-b']);
  assert.doesNotMatch(JSON.stringify([first,second]),/synthetic-key/);
  await assert.rejects(api.createLiveToken('Fast','LOW',{excludedKeyIds:[first.keyId,second.keyId]}),/quota is unavailable/);
@@ -120,7 +120,7 @@ test('Live quota recovery preserves evidence and tries each configured credentia
  const output=await require('esbuild').build({entryPoints:[path.join(__dirname,'../src/fastVoice.ts')],bundle:true,platform:'node',format:'cjs',write:false,logLevel:'silent',plugins:[{name:'quota-live',setup(build){build.onResolve({filter:/^@google\/genai$/},()=>({path:'sdk',namespace:'fixture'}));build.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:stub,loader:'js'}));}}]});
  const mod=new Module(__filename,module);mod.paths=module.paths;mod._compile(output.outputFiles[0].text,__filename);
  global.quotaFixture={callbacks:[]};const options=[];let reconnects=0;
- global.window={setTimeout:()=>1,clearTimeout(){},speechSynthesis:{cancel(){}},orvixDesktop:{createLiveToken:async(_profile,_depth,recovery)=>{options.push(recovery);return {token:'fixture',model:'gemini-3.8-live',keyId:options.length===1?'aaaaaaaaaaaaaaaa':'bbbbbbbbbbbbbbbb',remainingKeys:options.length===1?1:0};},getFastSettings:async()=>({}),getPcSnapshot:async()=>null}};
+ global.window={setTimeout:()=>1,clearTimeout(){},speechSynthesis:{cancel(){}},orvixDesktop:{createLiveToken:async(_profile,_depth,recovery)=>{options.push(recovery);return {token:'fixture',model:'gemini-4-live',keyId:options.length===1?'aaaaaaaaaaaaaaaa':'bbbbbbbbbbbbbbbb',remainingKeys:options.length===1?1:0};},getFastSettings:async()=>({}),getPcSnapshot:async()=>null}};
  const voice=new mod.exports.FastVoiceSession([],{onStatus(){},onTranscript(){}});voice.stopped=false;voice.scheduleReconnect=()=>{reconnects++;voice.session=null;};
  voice.taskRequest='Research solar';voice.taskEvidence=[{name:'read_web_page',response:{status:'ok'}}];await voice.connect(0);
  quotaFixture.callbacks[0].onclose({code:1011,reason:'Resource exhausted quota'});

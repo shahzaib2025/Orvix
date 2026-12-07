@@ -12,7 +12,10 @@ const codeExtensions = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.
 const codeGlob = `*.{${[...codeExtensions].map(value => value.slice(1)).join(',')}}`;
 const exclusions = [
   '!**/.git/**', '!**/node_modules/**', '!**/dist/**', '!**/build/**', '!**/release/**',
-  '!**/coverage/**', '!**/target/**', '!**/.next/**', '!**/.cache/**',
+  '!**/coverage/**', '!**/target/**', '!**/.next/**', '!**/.cache/**', '!**/out/**',
+  '!**/.venv/**', '!**/venv/**', '!**/env/**', '!**/__pycache__/**',
+  '!**/.idea/**', '!**/.vscode/**', '!**/.gemini/**', '!**/.antigravity/**', '!**/.opencode/**',
+  '!**/vendor/**', '!**/.tmp/**', '!**/scratch/**',
   '!**/.ssh/**', '!**/.aws/**', '!**/.gnupg/**', '!**/.config/**',
   '!**/.env', '!**/.env.*', '!**/*.{pem,pfx,p12,keystore}',
   '!**/{id_rsa,id_ed25519,id_ecdsa,known_hosts,secrets.json,secrets.yaml,secrets.yml}',
@@ -30,12 +33,27 @@ function commonArgs() {
 
 async function runSearch(directory, query, options, workspaces, taskId, signal) {
   const { rgPath } = await import('@vscode/ripgrep');
+  let searchCwd = directory;
+  let targetPath = '.';
+  try {
+    if (fs.existsSync(directory)) {
+      const stat = fs.statSync(directory);
+      if (stat.isFile()) {
+        searchCwd = path.dirname(directory);
+        targetPath = path.basename(directory);
+      }
+    } else {
+      throw new Error(`Search directory does not exist: '${directory}'`);
+    }
+  } catch (err) {
+    if (err.message.startsWith('Search directory does not exist')) throw err;
+  }
   const args = [...commonArgs(), ...(options.codeOnly ? ['--glob', codeGlob] : []),
     ...(options.context ? ['--context', '1'] : []),
     ...(options.regex ? [] : ['--fixed-strings']),
-    ...(options.wholeWord ? ['--word-regexp'] : []), '--', query, '.'];
+    ...(options.wholeWord ? ['--word-regexp'] : []), '--', query, targetPath];
   return new Promise((resolve, reject) => {
-    const child = spawn(executable(rgPath), args, { cwd: directory, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(executable(rgPath), args, { cwd: searchCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const matches = [];
     const contexts = new Map();
     const maxMatches = options.maxMatches ?? searchLimit;
@@ -66,7 +84,7 @@ async function runSearch(directory, query, options, workspaces, taskId, signal) 
         if (event.type !== 'match' && event.type !== 'context') continue;
         const relative = event.data?.path?.text;
         if (typeof relative !== 'string' || isHiddenPath(relative)) continue;
-        const file = path.resolve(directory, relative);
+        const file = path.resolve(searchCwd, relative);
         try { workspaces.assert(taskId, file); } catch { continue; }
         const line = Number(event.data.line_number);
         if (!Number.isSafeInteger(line) || line < 1) continue;
@@ -82,7 +100,13 @@ async function runSearch(directory, query, options, workspaces, taskId, signal) 
       if (matches.length >= maxMatches) { stoppedForLimit = true; child.kill(); }
     });
     child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString('utf8')).slice(-2000); });
-    child.on('error', error => finish(error));
+    child.on('error', error => {
+      if (error && error.code === 'ENOENT') {
+        finish(new Error(`Code search failed to execute Ripgrep at '${rgPath}' (working directory: '${searchCwd}'): ${error.message}`));
+      } else {
+        finish(error);
+      }
+    });
     child.on('close', code => {
       if (timedOut) return finish(new Error('Code search timed out after 20 seconds.'));
       if (!stoppedForLimit && code !== 0 && code !== 1) return finish(new Error(`Code search failed: ${stderr || `exit ${code}`}`));
@@ -194,4 +218,86 @@ async function findSymbol(directory, symbol, workspaces, taskId, signal) {
     method: 'textual candidates', truncated });
 }
 
-module.exports = { searchContent, readFileRange, findSymbol };
+async function searchFiles(directory, query, workspaces, taskId, signal) {
+  const rawQuery = String(query ?? '').trim().toLowerCase();
+  let searchCwd = directory;
+  try {
+    if (fs.existsSync(directory)) {
+      const stat = fs.statSync(directory);
+      if (stat.isFile()) searchCwd = path.dirname(directory);
+    }
+  } catch {}
+
+  let rgPath;
+  try {
+    const rgMod = await import('@vscode/ripgrep');
+    rgPath = rgMod.rgPath;
+  } catch {}
+
+  if (!rgPath) return fallbackSearchFiles(searchCwd, rawQuery);
+
+  const args = ['--files', '--hidden', '--max-filesize', '20M', '--threads', '2', ...exclusions.flatMap(glob => ['--glob', glob]), '.'];
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(executable(rgPath), args, { cwd: searchCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch {
+      return resolve(fallbackSearchFiles(searchCwd, rawQuery));
+    }
+    let pending = '';
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', abort);
+      resolve(result);
+    };
+    const abort = () => { try { child.kill(); } catch {} finish(fallbackSearchFiles(searchCwd, rawQuery)); };
+    const timer = setTimeout(() => { try { child.kill(); } catch {} finish(fallbackSearchFiles(searchCwd, rawQuery)); }, 8000);
+    signal?.addEventListener?.('abort', abort, { once: true });
+    child.stdout.on('data', chunk => {
+      pending += chunk.toString('utf8');
+      if (pending.length > 2_000_000) { try { child.kill(); } catch {} }
+    });
+    child.on('error', () => finish(fallbackSearchFiles(searchCwd, rawQuery)));
+    child.on('close', () => {
+      if (settled) return;
+      const lines = pending.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const results = [];
+      for (const rel of lines) {
+        if (isHiddenPath(rel)) continue;
+        const normalized = rel.replace(/^[.\\/]+/, '');
+        if (!rawQuery || normalized.toLowerCase().includes(rawQuery) || path.basename(normalized).toLowerCase().includes(rawQuery)) {
+          results.push(normalized);
+          if (results.length >= 200) break;
+        }
+      }
+      const wasTruncated = pending.length > 2_000_000 || results.length >= 200;
+      finish({ results, truncated: wasTruncated });
+    });
+  });
+}
+
+function fallbackSearchFiles(directory, query) {
+  const found = [], queue = [directory];
+  let visited = 0;
+  while (queue.length && found.length < 200 && visited++ < 1500) {
+    const current = queue.shift();
+    let entries;
+    try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || ['node_modules', 'dist', 'build', 'target', '.git'].includes(entry.name)) continue;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) { queue.push(full); continue; }
+      const rel = path.relative(directory, full);
+      if (!query || rel.toLowerCase().includes(query) || entry.name.toLowerCase().includes(query)) {
+        found.push(rel);
+        if (found.length >= 200) break;
+      }
+    }
+  }
+  return { results: found, truncated: queue.length > 0 || found.length >= 200 };
+}
+
+module.exports = { searchContent, searchFiles, readFileRange, findSymbol };

@@ -26,7 +26,7 @@ function details(error) {
   else if (statusCode === 429 || /rate[- ]?limit|too many requests/i.test(text)) kind = 'rate_limit';
   else if ([408,409,425,500,502,503,504].includes(statusCode) || /overloaded|temporarily unavailable|server is busy|capacity/i.test(text)) kind = 'transient';
   else if (![400,404,422].includes(statusCode) && !/authentication|invalid (?:model|session|request)|missing.{0,20}runtime|bounded system instruction|independent reviewer|permission/i.test(message)
-    && /Model request timed out|Model stream ended before|fetch failed|cannot connect|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR_|socket|connection (?:closed|reset)|event connection|OpenCode is not running|OpenCode stopped|OpenCode startup timed out|forcibly closed|wsasend|EOF|closed network connection|socket hang up|returned neither text nor tool calls|raw was empty/i.test(text)) kind = 'transient';
+    && /The operation was aborted due to timeout|TimeoutError|Model request timed out|Model stream ended before|fetch failed|cannot connect|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR_|socket|connection (?:closed|reset)|event connection|OpenCode is not running|OpenCode stopped|OpenCode startup timed out|forcibly closed|wsasend|EOF|closed network connection|socket hang up|returned neither text nor tool calls|raw was empty|OpenCode event exceeded the supported size/i.test(text)) kind = 'transient';
   return { kind, statusCode, ...(code ? {code:safeMessage(code)} : {}),
     retryAfterMs:Number.isFinite(error?.retryAfterMs) && error.retryAfterMs >= 0 ? Math.min(error.retryAfterMs,2147483647) : null };
 }

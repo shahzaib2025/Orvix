@@ -4,6 +4,10 @@ title Orvix Desktop - Logs
 chcp 65001 >nul
 cd /d "%~dp0"
 
+set "PATH=!PATH:C:\nude.js;=!"
+set "PATH=!PATH:;C:\nude.js=!"
+set "PATH=!PATH:C:\nude.js=!"
+
 set "NEEDS_SETUP="
 if not exist "node_modules\electron\package.json" set "NEEDS_SETUP=1"
 if not exist "node_modules\.bin\electron.cmd" set "NEEDS_SETUP=1"
@@ -38,21 +42,30 @@ if defined NEEDS_SETUP (
   )
   echo Setting up Orvix dependencies from package-lock.json...
   call npm ci --include=dev
-  if errorlevel 1 goto :failed
+  if errorlevel 1 goto :failed_setup
 )
 
 if not exist "dist\index.html" (
   echo Preparing Orvix for the first time...
   call npm run build
-  if errorlevel 1 goto :failed
+  if errorlevel 1 goto :failed_setup
 )
 
 echo Starting Orvix desktop...
 call npm run desktop
-if errorlevel 1 goto :failed
+set "EXIT_CODE=%ERRORLEVEL%"
+if not "%EXIT_CODE%"=="0" goto :failed_runtime
 exit /b 0
 
-:failed
-echo Orvix could not start. See the error above.
+:failed_setup
+echo.
+echo [Orvix] Setup or build failed. See the error above.
 pause
 exit /b 1
+
+:failed_runtime
+echo.
+echo [Orvix] Desktop session stopped unexpectedly (Exit code: %EXIT_CODE%).
+echo Review the logs above or check %%APPDATA%%\Orvix\logs\crash-diagnostics.log for details.
+pause
+exit /b %EXIT_CODE%

@@ -1,5 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict'),path=require('node:path'),Module=require('node:module');
+const {installAckAudioFetch}=require('./fastAckAudioFixture.cjs');
+installAckAudioFetch();
 function load(file){const m=new Module(__filename,module);m.paths=module.paths;m._compile(require('esbuild').buildSync({entryPoints:[path.join(__dirname,'../src',file)],bundle:true,platform:'node',format:'cjs',write:false,external:['@google/genai'],logLevel:'silent'}).outputFiles[0].text,__filename);return m.exports;}
 const {SimpleFastVoiceSession}=load('simpleFastVoice.ts');
 const {routeFastRequest}=load('fastLatency.ts');
@@ -37,11 +39,11 @@ test('the incident transcript routes to weather and resolves the eight supplied 
  assert.deepEqual(weatherScope('ওগুলোর weather দাও',[]),[]);
  for(const text of ['Dhaka and Chattogram weather then PC status','Dhaka and Chattogram weather and current time','ঢাকা ও চট্টগ্রামের আবহাওয়া দাও তারপর ফাইল খুলো'])assert.equal(weatherOnlyRequest(text),false);
 });
-test('every division has distinct prepared speech naming its city in both languages',()=>{
+test('every division has distinct prepared speech naming its city in both languages',async()=>{
  for(const language of ['bn','en']){
   const phrases=[];
   for(const place of divisionWeatherLocations){
-   const clip=preparedToolAcknowledgment({stage:'tool',goal:'Check weather',operation:{name:'get_weather',subject:place.query}},language);
+   const clip=await preparedToolAcknowledgment({stage:'tool',goal:'Check weather',operation:{name:'get_weather',subject:place.query}},language);
    assert.ok(clip);assert.equal(weatherLocation(clip.text)?.key,place.key,clip.text);assert.equal(clip.generationMs,0);
    assert.ok(clip.audio.length);assert.ok(clip.text.split(/\s+/).length>=2);assert.ok(clip.text.split(/\s+/).length<=6);phrases.push(clip.text);
   }
@@ -136,11 +138,11 @@ test('a weather alias cannot trigger a duplicate first read, while different for
  await f.v.runTool({id:'alias-two',name:'get_weather',args:{location:'Chattogram'}});assert.equal(f.v.receipts.length,1);
  await f.v.runTool({id:'future',name:'get_weather',args:{location:'Chattogram',forecastDays:2}});assert.equal(f.v.receipts.length,2);
 });
-test('an unavailable city acknowledgment ends collection without dispatching unannounced requests or hanging',async t=>{
- const f=fixture(t);f.v.preparedAcknowledgment=()=>undefined;f.v.progressVoice.generate=async()=>{throw Error('Unavailable');};f.v.narrator.render=async()=>{throw Error('Unavailable');};
- await f.v.collectWeather();assert.equal(f.v.progressUnavailable,true);assert.equal(f.v.serverBusy,false);assert.equal(f.v.turnComplete,true);
- assert.equal(f.events.filter(event=>event.message==='dispatch').length,0);f.v.speak=async()=>false;
- await f.v.pump();assert.equal(f.v.taskActive,false);
+test('unavailable city audio still dispatches all city lookups with visible progress without hanging',async t=>{
+ const f=fixture(t);f.v.preparedAcknowledgment=()=>undefined;
+ await f.v.collectWeather();assert.equal(f.v.progressUnavailable,false);assert.equal(f.v.weatherCollectionReady,true);
+ assert.equal(f.events.filter(event=>event.message==='dispatch').length,8);f.v.speak=async()=>false;
+ await f.v.pump();
 });
 test('a complete weather reply can finish after audio settles even if the provider omits turnComplete',async t=>{
  const f=fixture(t);await f.v.collectWeather();const answer=groundedWeatherReport(f.v.weatherLocations,f.v.receipts,'bn');

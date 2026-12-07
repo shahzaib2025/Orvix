@@ -1,6 +1,11 @@
+---
+name: gltf_assets
+description: "On-demand sourcing, provenance, inspection, validation, import and measured optimization of external 3D assets; read only when a task involves model or texture assets, never a scene template."
+---
+
 # 3D asset sourcing and glTF pipeline
 
-Read this guide when a task needs an external 3D model or texture to be found, evaluated, imported, validated, attributed, exported, or optimized. It complements `threejs`: use Three.js for the scene and runtime; use this guide for the asset's source, integrity, rights, and delivery. Skip it for a self-contained procedural scene that uses no external 3D asset. A design profile does not determine whether this technical guide applies.
+Read this guide when a task needs an external 3D model or texture to be found, evaluated, imported, validated, attributed, exported, or optimized. It complements `threejs`: use Three.js for the scene and runtime; use this guide for the asset's source, integrity, rights, and delivery. Skip it for a self-contained procedural scene that uses no external 3D asset. For website design and hero backgrounds, adhere to the procedural-first mandate in `threejs`: do not source external GLTF models from arbitrary web CDNs due to CORS, offline/file:// restrictions, and missing WASM decoder failures; use procedural 3D by default unless an explicit local model file is provided by the human. A design profile does not determine whether this technical guide applies.
 
 This guide contains no asset pack, object list, visual style, scene layout, or modeling recipe. Follow the user's subject, references, tools, and asset constraints. Do not source or download a model merely to avoid making a required custom asset, and do not create a generic substitute for a distinctive reference.
 
@@ -16,7 +21,7 @@ If the requirement is reference accuracy, compare real landmarks and relative pr
 
 Search for the exact subject, not just a broad category. Prefer the creator's original asset page or an established repository that exposes the actual model files, license, creator, and revision. Inspect that original page; a search snippet, thumbnail, mirror, or filename does not establish source, rights, file format, or asset contents.
 
-Use the existing `find_visual_assets` tool only for image candidates: it returns image URLs and source pages, not 3D model files. For models, use the available web research tools or user-provided sources, then inspect the canonical model page and file documentation. If search is unavailable, report that limitation and continue with supplied files or a clearly stated procedural alternative when it fits. Never describe an image-search result as a found GLB.
+Use the existing `find_images` tool only for image candidates: it returns image URLs and source pages, not 3D model files. For models, use the available web research tools or user-provided sources, then inspect the canonical model page and file documentation. If search is unavailable, report that limitation and continue with supplied files or a clearly stated procedural alternative when it fits. Never describe an image-search result as a found GLB.
 
 Before including an external asset, record its creator, canonical page, exact license or permission, required attribution, and any restrictions on commercial use, modification, redistribution, or bundling. “Free download,” public access, or a search result does not establish permission. If rights are unclear or incompatible with the user's stated use, do not bundle the file; report the uncertainty and use a permitted alternative. Preserve attribution in the project where the license requires it.
 

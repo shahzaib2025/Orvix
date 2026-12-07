@@ -3,7 +3,7 @@ const path = require('node:path');
 const { createAgentEngine } = require('../electron/agent/engine.cjs');
 const { loadOpenCodeEnv } = require('../electron/agent/load-opencode-env.cjs');
 const { cases } = require('../benchmarks/cases.cjs');
-const { auditReply } = require('../electron/agent/claim-audit.cjs');
+const { auditReply } = require('./claim-audit.cjs');
 
 loadOpenCodeEnv(path.resolve(__dirname, '..'));
 const modelId = process.argv.find(value => value.startsWith('--model='))?.slice('--model='.length) ?? 'opencode/space-bunny-free';

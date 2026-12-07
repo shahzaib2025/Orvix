@@ -9,7 +9,7 @@ const { instructionsFor, requestBody, appendResult } = require('../electron/agen
 const { createContextManager, foldObservationText } = require('../electron/agent/context-manager.cjs');
 const { createTools } = require('../electron/agent/tools.cjs');
 const { createTaskMemoryStore } = require('../electron/agent/task-memory-store.cjs');
-const { toolResultContext } = require('../electron/agent/tool-result-context.cjs');
+const { toolResultContext } = require('../electron/agent/context-manager.cjs');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-skills-'));
@@ -22,7 +22,7 @@ function fixture(t) {
 }
 
 test('registry has separate profile files and catalogs contain metadata only', () => {
-  assert.deepEqual(skills.listSkills().map(s => s.id).sort(), ['browser_verification','bug_repair','change_review','diagrams','gltf_assets','gsap','gsap_svg','gsap_text','lenis','project_testing','refactor','research','scrolltrigger','task_planning','threejs','visual_composition','website_design','website_design_max','website_design_medium','website_layout_options','website_motion_max']);
+  assert.deepEqual(skills.listSkills().map(s => s.id).sort(), ['app_design_max','browser_verification','bug_repair','change_review','design_language','diagrams','gltf_assets','gsap','gsap_svg','gsap_text','lenis','project_testing','publication_designer','refactor','research','scrolltrigger','svg_authoring','task_planning','threejs','visual_composition','website_design','website_design_max','website_design_medium','website_full_architecture','website_layout_options','website_motion_max']);
   for (const entry of skills.listSkills()) {
     assert.equal(entry.file, entry.id + '/SKILL.md');
     assert.equal(entry.instructions, undefined);
@@ -37,7 +37,7 @@ test('browser, visual and planning guides are available across profiles without 
   for (const profile of ['none', 'normal', 'medium', 'max']) {
     const entries = skills.selectedSkills({ designProfile: profile });
     const catalog = skills.skillCatalogPrompt({ designProfile: profile });
-    for (const id of ['browser_verification', 'visual_composition', 'task_planning']) {
+    for (const id of ['browser_verification', 'visual_composition', 'task_planning', 'svg_authoring']) {
       assert.ok(entries.some(entry => entry.id === id));
       const instructions = skills.selectedSkill(id, profile).instructions;
       assert.equal(instructions, skills.readSkill(id).instructions);
@@ -48,10 +48,11 @@ test('browser, visual and planning guides are available across profiles without 
   }
 });
 
-test('shared prompt prefers one focused project check over a fixed verification stack', () => {
+test('shared prompt leaves checks optional and does not prescribe a fixed verification stack', () => {
   const prompt = instructionsFor('normal', 'Controlled', null, 'normal');
-  assert.match(prompt, /project-specific-testing to select one focused check/i);
-  assert.match(prompt, /Do not run the same check set by habit/i);
+  assert.match(prompt, /Use focused checks when they help/i);
+  assert.match(prompt, /Verification, preview, and project commands are optional aids/i);
+  assert.doesNotMatch(prompt, /project-specific-testing to select one focused check/i);
   assert.doesNotMatch(prompt, /then relevant typecheck, build, regression, and user_flow checks/i);
 });
 
@@ -94,7 +95,7 @@ test('all execution routes have catalog-only startup for each task topic and fol
       assert.doesNotMatch(JSON.stringify(history), /WebGL is unavailable/);
     }
   }
-  for (const purpose of ['conversation','design_review','request_understanding','acceptance_planning','check_review','completion_review','reproduction_review']) {
+  for (const purpose of ['conversation','design_review','acceptance_planning','check_review','completion_review','reproduction_review']) {
     const text = instructionsFor('3d-website','Plan',purpose,'max');
     assert.doesNotMatch(text, /Bundled topic skills|SKILL.md|DESIGN MAX|"specialty"/);
   }
@@ -103,15 +104,15 @@ test('all execution routes have catalog-only startup for each task topic and fol
 test('read tool returns full website and settings sections with no workspace or permission work', async () => {
   const blocked = new Proxy({}, { get() { throw Error('Skill read must not access workspace/index/changes'); } });
   const tools = createTools(blocked, blocked, blocked, 'task', new AbortController().signal, () => { throw Error('No approval'); }, null, null, null, null, null, null, null, 'Plan');
-  assert.deepEqual(JSON.parse(await tools.call('list_agent_skills', {})).map(entry => entry.id).sort(),
-    ['browser_verification', 'bug_repair', 'change_review', 'diagrams', 'project_testing', 'refactor', 'research', 'task_planning', 'visual_composition', 'website_design', 'website_layout_options']);
-  await assert.rejects(tools.call('read_agent_skill', { id: 'missing' }), /read_agent_skill.id must be one of/);
+  assert.deepEqual(JSON.parse(await tools.call('list_skills', {})).map(entry => entry.id).sort(),
+    ['browser_verification', 'bug_repair', 'change_review', 'diagrams', 'project_testing', 'publication_designer', 'refactor', 'research', 'svg_authoring', 'task_planning', 'visual_composition', 'website_design']);
+  await assert.rejects(tools.call('read_skill', { id: 'missing' }), /read_skill.id must be one of/);
   for (const entry of skills.selectedSkills()) {
-    const result = JSON.parse(await tools.call('read_agent_skill', {id:entry.id}));
+    const result = JSON.parse(await tools.call('read_skill', {id:entry.id}));
     assert.deepEqual(result, skills.readSkill(entry.id));
     if (entry.id === 'website_design') assert.ok(result.instructions.includes('DESIGN DEFAULT'));
     const serialized = JSON.stringify(result);
-    assert.equal(toolResultContext('read_agent_skill', serialized, false), serialized);
+    assert.equal(toolResultContext('read_skill', serialized, false), serialized);
     assert.equal(foldObservationText(serialized + '\nSaved evidence: proof.'), serialized + '\nSaved evidence: proof.');
   }
 });
@@ -211,9 +212,9 @@ test('regular engine logs successful reads, rejects unknown skills, and reuses s
   const {root} = fixture(t);
   const {createAgentEngine} = require('../electron/agent/engine.cjs');
   const events=[]; let step=0; let selectedResult;
-  const sequence=[['read_agent_skill',{id:'website_design'}],['read_agent_skill',{id:'research'}],['read_agent_skill',{id:'website_design'}]];
+  const sequence=[['read_skill',{id:'website_design'}],['read_skill',{id:'research'}],['read_skill',{id:'website_design'}]];
   const engine=createAgentEngine({getPath:()=>root},{getKey:()=> 'fixture-key'}, e=>events.push(e),()=>{}, {
-    reviewModel:async ({purpose})=>({text:JSON.stringify(purpose==='request_understanding'?{goal:'Read selected instructions',feature:'skills',trigger:'request',expectedBehavior:'Read the requested skills',assumptions:[],examples:[],questions:[],exclusions:[]}:{status:'approved',criteria:[],missingRequirements:[],reason:'Read-only instruction request'}),calls:[]}),
+    reviewModel:async ()=>({text:JSON.stringify({status:'approved',criteria:[],missingRequirements:[],reason:'Read-only instruction request'}),calls:[]}),
     requestModel:async ({history})=>{
       const latest=history.filter(h=>h.role==='tool').at(-1);
       if(latest) { const parsed=JSON.parse(latest.content.split('\nSaved evidence:')[0]); assert.ok(parsed.instructions); if(parsed.id==='website_design')selectedResult=parsed; }
@@ -228,7 +229,7 @@ test('regular engine logs successful reads, rejects unknown skills, and reuses s
   assert.match(result.text,/Read the website/); assert.deepEqual(selectedResult,skills.readSkill('website_design'));
   const loaded=engine.taskMemory.read('skill-task').loadedSkills;
   assert.equal(loaded.length,2);
-  const readEvents=events.filter(e=>e.type==='tool'&&e.phase==='completed'&&e.name==='read_agent_skill');
+  const readEvents=events.filter(e=>e.type==='tool'&&e.phase==='completed'&&e.name==='read_skill');
   assert.equal(readEvents.length,3); assert.ok(readEvents.every(e=>!e.failed&&e.evidenceId));
   assert.equal(loaded.find(s=>s.id==='website_design').evidenceId,readEvents[0].evidenceId);
   assert.deepEqual(engine.workspaces.list('skill-task'),[]);

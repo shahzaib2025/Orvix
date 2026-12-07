@@ -8,7 +8,7 @@ const { createPreviewBrowser } = require('../electron/agent/preview-browser.cjs'
 const { previewWebsite, createPreviewSession } = require('../electron/agent/preview-website.cjs');
 const { readSkill } = require('../electron/agent/skill-library.cjs');
 const { instructionsFor } = require('../electron/agent/model-client.cjs');
-const { toolResultContext } = require('../electron/agent/tool-result-context.cjs');
+const { toolResultContext } = require('../electron/agent/context-manager.cjs');
 const { createImageStore } = require('../electron/agent/image-store.cjs');
 
 function fakeBrowser() {

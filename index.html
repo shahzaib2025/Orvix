@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="frame-src about:" />
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'self' about: http://127.0.0.1:* http://localhost:*;" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0d0d0d" />
     <meta name="description" content="Orvix is a thoughtful space for ideas and work." />
@@ -104,6 +104,6 @@
       })();
     </script>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+      <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

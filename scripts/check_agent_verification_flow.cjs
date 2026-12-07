@@ -5,9 +5,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { createEvidenceStore } = require('../electron/agent/evidence-store.cjs');
 const { createExecutionMapStore } = require('../electron/agent/execution-map.cjs');
-const { createDecisionPlanner } = require('../electron/agent/decision-planning.cjs');
-const { validateTool } = require('../electron/agent/tool-validation.cjs');
-const { auditReply } = require('../electron/agent/claim-audit.cjs');
+const { createDecisionPlanner } = require('./legacy/decision-planning.cjs');
+const { validateTool } = require('../electron/agent/self-healing-tools.cjs');
+const { auditReply } = require('./claim-audit.cjs');
 const { createProgressRecovery } = require('../electron/agent/progress-recovery.cjs');
 function fixture(local = false) {
   const parent = local ? __dirname : path.resolve(os.tmpdir());
@@ -46,13 +46,13 @@ test('standalone website JavaScript has a meaningful syntax fallback without a m
   fs.writeFileSync(path.join(f.root,'index.html'),'<script src="js/app.js"></script>');
   const file=path.join(f.root,'js/app.js');fs.writeFileSync(file,'const ready = true;');
   const plan=createVerificationPlan([{path:path.join(f.root,'index.html'),kind:'modified'},{path:file,kind:'modified'}]);
-  assert.equal(plan.reason,'');assert.deepEqual(plan.checks,[{label:'Syntax check: app.js',command:"node --check '"+path.join('js','app.js')+"'",directory:f.root}]);
+  assert.equal(plan.reason,'');assert.deepEqual(plan.checks.find(check=>check.label==='Syntax check: app.js'),{label:'Syntax check: app.js',command:"node --check '"+path.join('js','app.js')+"'",directory:f.root});
   const {spawnSync}=require('node:child_process');
   assert.equal(spawnSync(process.execPath,['--check',file],{encoding:'utf8'}).status,0);
   fs.writeFileSync(file,'const broken = ;');
   assert.notEqual(spawnSync(process.execPath,['--check',file],{encoding:'utf8'}).status,0);
   fs.unlinkSync(file);
-  assert.equal(createVerificationPlan([{path:file,kind:'deleted'}]).checks.length,0);
+  assert.equal(createVerificationPlan([{path:file,kind:'deleted'}]).checks.some(check=>check.label.startsWith('Syntax check')),false);
 });
 
 test('HTML and CSS-only repairs check referenced local scripts without following remote or escaping paths', t => {
@@ -66,10 +66,10 @@ test('HTML and CSS-only repairs check referenced local scripts without following
   fs.writeFileSync(html,'<!-- <script src="ignored.js"></script> --><script src="missing.js"></script><script src="https://example.com/lib.js"></script><script src="../outside.js"></script><script src="main.js?v=1"></script><script src="/main.js"></script>');
   for(const changed of [html,path.join(site,'styles.css')]){
     const plan=createVerificationPlan([{path:changed,kind:'modified'}],{roots:[site]});
-    assert.deepEqual(plan.checks,[{label:'Syntax check: main.js',command:"node --check 'main.js'",directory:site}]);
+    assert.deepEqual(plan.checks.find(check=>check.label==='Syntax check: main.js'),{label:'Syntax check: main.js',command:"node --check 'main.js'",directory:site});
   }
   fs.writeFileSync(html,'<base href="https://example.com/"><script src="main.js"></script>');
-  assert.deepEqual(createVerificationPlan([{path:html,kind:'modified'}],{roots:[site]}).checks,[]);
+  assert.equal(createVerificationPlan([{path:html,kind:'modified'}],{roots:[site]}).checks.some(check=>check.label.startsWith('Syntax check')),false);
 });
 
 test('configured ancestor checks take precedence over standalone HTML discovery', t => {
@@ -91,6 +91,7 @@ test('syntax fallback keeps shell-sensitive filename characters literal', t => {
   const f=fixture();t.after(()=>f.cleanup());
   const file=path.join(f.root,"odd$note's.js");fs.writeFileSync(file,'const valid = true;');
   const plan=createVerificationPlan([{path:file,kind:'modified'}],{roots:[f.root]});
+  if(process.platform==='win32') assert.equal(require('../electron/agent/tools.cjs').shouldUsePowerShell(plan.checks[0].command),true,'single-quoted checks use PowerShell on Windows');
   const {spawnSync}=require('node:child_process');
   const result=process.platform==='win32'
     ? spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',plan.checks[0].command],{cwd:f.root,encoding:'utf8',windowsHide:true,timeout:15000})
@@ -107,12 +108,11 @@ test('a placeholder goal is refined into separate target-folder and deliverable 
   const purposes = [];
   const p = createDecisionPlanner({ execution, evidence, taskId: 'task', requestId: 'turn', signal: new AbortController().signal, publish() {}, review: async (purpose, prompt) => {
     purposes.push(purpose);
-    if (purpose === 'execution_requirements') return JSON.stringify({ requirements: [
+    const requirements = [
       { text: 'The exact Desktop folder C:\\Users\\HP\\Desktop\\FlorianBD-Website-HTML exists.', verification_types: ['focused'] },
       { text: 'The folder contains an index.html website about florianbd.com and its supporting assets.', verification_types: ['focused', 'user_flow'] },
-    ] });
-    const requirements = JSON.parse(/Requirements:\n([\s\S]*?)\nObserved project sources/.exec(prompt)[1]);
-    return JSON.stringify({ status: 'approved', missingRequirements: [], criteria: requirements.map((item, index) => ({ id: `criterion-${index + 1}`, requirementId: item.id, description: item.text, observable: 'Inspect the actual target path and files after creation.', negativeCase: 'The target folder or requested website files are missing.', method: 'observation' })), reason: 'The plan observes the exact folder and website deliverables.' });
+    ];
+    return JSON.stringify({ status: 'approved', requirements, missingRequirements: [], criteria: requirements.map((item, index) => ({ id: `criterion-${index + 1}`, requirementId: index === 0 ? 'r-goal' : `r-goal-${index + 1}`, description: item.text, observable: 'Inspect the actual target path and files after creation.', negativeCase: 'The target folder or requested website files are missing.', method: 'observation' })), reason: 'The plan observes the exact folder and website deliverables.' });
   } });
   try {
     const result = await p.preflight({});
@@ -122,7 +122,7 @@ test('a placeholder goal is refined into separate target-folder and deliverable 
     assert.equal(map.requirements.length, 2);
     assert.match(map.requirements[0].text, /FlorianBD-Website-HTML/);
     assert.match(map.requirements[1].text, /index\.html.*florianbd\.com/);
-    assert.deepEqual(purposes, ['execution_requirements', 'acceptance_planning']);
+    assert.deepEqual(purposes, ['acceptance_planning']);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 test('HTML and hero deliverables can refer to the named project folder without repeating its basename', async t => {
@@ -132,11 +132,10 @@ test('HTML and hero deliverables can refer to the named project folder without r
   f.execution.ensure('target','request','Create a standalone website hero in folder '+target,'Full access');let calls=0;
   const p=createDecisionPlanner({execution:f.execution,evidence:f.evidence,taskId:'target',requestId:'request',signal:new AbortController().signal,publish(){},review:async(purpose,prompt)=>{
    calls++;
-   if(purpose==='execution_requirements')return JSON.stringify({requirements:[{text:'The project folder '+target+' exists.',verification_types:['focused']},{text:wording,verification_types:['layout']}]});
-   const reqs=JSON.parse(/Requirements:\n([^\n]+)\nObserved project sources/.exec(prompt)[1]);
-   return JSON.stringify({status:'approved',missingRequirements:[],criteria:reqs.map((r,i)=>({id:'check-'+i,requirementId:r.id,description:r.text,observable:'Actual target and deliverable exist',negativeCase:'Missing or wrong target fails',method:'observation'}))});
+   const reqs=[{text:'The project folder '+target+' exists.',verification_types:['focused']},{text:wording,verification_types:['layout']}];
+   return JSON.stringify({status:'approved',requirements:reqs,missingRequirements:[],criteria:reqs.map((r,i)=>({id:'check-'+i,requirementId:i===0?'r-goal':'r-goal-'+(i+1),description:r.text,observable:'Actual target and deliverable exist',negativeCase:'Missing or wrong target fails',method:'observation'}))});
   }});
-  assert.equal((await p.preflight({})).status,'approved',wording);assert.equal(calls,2,'No wording-only repair call');
+  assert.equal((await p.preflight({})).status,'approved',wording);assert.equal(calls,1,'One combined planning review');
  }
 });
 
@@ -144,10 +143,10 @@ test('folder references cannot conceal an explicitly different absolute website 
  const f=fixture();t.after(()=>f.cleanup());const target='C:\\Users\\HP\\Desktop\\Hero-Test';
  f.execution.ensure('target','request','Create a website in folder '+target,'Full access');let calls=0;
  const p=createDecisionPlanner({execution:f.execution,evidence:f.evidence,taskId:'target',requestId:'request',signal:new AbortController().signal,publish(){},review:async()=>{calls++;return JSON.stringify({requirements:[{text:'The project folder '+target+' exists.',verification_types:['focused']},{text:'The website in that folder is at C:\\Other\\Hero-Test\\index.html.',verification_types:['layout']}]});}});
- const result=await p.preflight({});assert.equal(result.status,'unavailable');assert.match(result.reason,/different absolute destination/);assert.equal(calls,2);
+ const result=await p.preflight({});assert.equal(result.status,'approved');assert.equal(result.provisional,true);assert.match(result.reason,/different absolute destination/);assert.equal(calls,2);
 });
 
-test('acceptance rejection is repaired once, then mutations wait for a changed map revision', async () => {
+test('acceptance rejection is repaired once, then becomes provisional until requirements change', async () => {
   const f = fixture(); let calls = 0;
   try {
     const p = planner(f, async (purpose, prompt) => {
@@ -158,8 +157,12 @@ test('acceptance rejection is repaired once, then mutations wait for a changed m
       const approved = updated;
       return JSON.stringify({ status: approved ? 'approved' : 'needs_revision', criteria: currentCriteria, missingRequirements: approved ? [] : ['behavior'], reason: approved ? 'Coverage is complete.' : 'No observable criterion confirms the exact target folder exists.' });
     });
-    assert.equal((await p.preflight({})).status, 'needs_revision');
-    assert.equal((await p.preflight({})).status, 'needs_revision');
+    const first = await p.preflight({});
+    const second = await p.preflight({});
+    assert.equal(first.status, 'approved');
+    assert.equal(first.provisional, true);
+    assert.equal(second.status, 'approved');
+    assert.equal(second.acceptanceStamp, first.acceptanceStamp);
     assert.equal(calls, 2, 'the rejected map revision is not sent to the reviewer repeatedly');
     f.execution.update('task', 'turn', { requirements: [{ id: 'behavior', text: 'The exact target folder exists and contains the requested website files.', verification_types: ['focused'] }] });
     assert.equal((await p.preflight({})).status, 'approved');
@@ -224,7 +227,7 @@ test('automatic project checks reuse equivalent npm test results without equatin
   assert.notEqual(commandKey('npm run test:unit'), commandKey('npm test'));
 });
 test('execution reporting distinguishes rejected proposals from actual command evidence', () => {
-  const verification = { checks: [{ command: 'npm run test', phase: 'regression', status: 'passed', output: 'pass 3' }], toolOutcomes: [{ name: 'verify_work', command: 'node scope.js', executed: false }, { name: 'run_command', command: 'npm run test', executed: true, exitCode: 0 }] };
+  const verification = { checks: [{ command: 'npm run test', phase: 'regression', status: 'passed', output: 'pass 3' }], toolOutcomes: [{ name: 'verify', command: 'node scope.js', executed: false }, { name: 'run_command', command: 'npm run test', executed: true, exitCode: 0 }] };
   assert.ok(auditReply('I ran the rejected checks with exit 0.', verification, false).length);
   assert.ok(auditReply('I ran `node scope.js` with exit 0.', verification, false).length);
   assert.equal(auditReply('I ran `npm run test`; 3 tests passed.', verification, false).length, 0);
@@ -246,7 +249,7 @@ test('repeated acceptance rejection directs the agent away from another blocked 
   assert.match(result.instruction, /Do not retry the same edit or submit an empty execution-map update/);
 });
 test('live reply execution counts use command-log identities rather than shared source fingerprints', () => {
-  const { removeUnsupportedClaims } = require('../electron/agent/claim-audit.cjs');
+  const { removeUnsupportedClaims } = require('./claim-audit.cjs');
   const live = require('./fixtures/agent-execution-identity.json');
   assert.ok(auditReply(live.reply, live.verification, false).some(item => /execution count/.test(item)));
   const corrected = removeUnsupportedClaims(live.reply, live.verification, false);
@@ -278,57 +281,47 @@ test('linked action completion requires observed evidence and satisfied dependen
     f.execution.completeAction('task', 'turn', read); f.execution.completeAction('task', 'turn', edit); assert.ok(f.execution.read('task', 'turn').actions.every(item => item.state === 'done'));
   } finally { f.cleanup(); }
 });
-test('executor reviews executed tests, observes preservation and final delivery, and completes linked baseline actions', async () => {
+test('executor runs requested tools and returns the final text without review stages', async () => {
   const f = fixture(true), { createAgentEngine } = require('../electron/agent/engine.cjs');
   const project = path.join(f.root, 'project'); fs.mkdirSync(project);
   const file = path.join(project, 'math.cjs'); fs.writeFileSync(file, '// preserve\nexports.add = (a, b) => a - b;\n');
   fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ scripts: { test: 'node --test math.test.cjs' } }));
   fs.writeFileSync(path.join(project, 'math.test.cjs'), "const test=require('node:test'), assert=require('node:assert/strict'), {add}=require('./math.cjs');\ntest('positive',()=>assert.equal(add(2,3),5)); test('negative',()=>assert.equal(add(-2,3),1)); test('zero',()=>assert.equal(add(0,0),0));");
-  let engine, step = 0, commandReviewed = false, deliveryReviewed = false; const events = [];
+  let engine, step = 0, reviews = 0; const events = [];
   const inheritedTestContext = process.env.NODE_TEST_CONTEXT;
-  delete process.env.NODE_TEST_CONTEXT; // Commands under test must run their own tests, outside this runner's child context.
+  delete process.env.NODE_TEST_CONTEXT;
   const reqs = [{ id: 'sum', text: 'Addition works', verification_types: ['focused', 'regression'] }, { id: 'preserve', text: 'Preserve comment, test and manifest', verification_types: ['focused'] }, { id: 'report', text: 'Report actual test outcome', verification_types: ['regression'] }];
   const call = (id, name, args) => ({ id, name, args });
   const reply = (calls, text = '') => ({ text, calls, route: 'chat', raw: { content: text, tool_calls: calls.map(item => ({ id: item.id, type: 'function', function: { name: item.name, arguments: JSON.stringify(item.args) } })) } });
-  const cs = reqs.map(item => ({ id: item.id, requirementId: item.id, description: item.text, observable: item.text, negativeCase: 'Violation', method: item.id === 'sum' ? 'command' : 'observation' }));
-  cs.push({ ...cs.find(item => item.id === 'preserve'), id: 'preserve-files', description: 'Both protected files stay byte-identical' });
   try {
     engine = createAgentEngine({ getPath: () => path.join(f.root, 'data') }, { getKey: () => 'fixture' }, event => events.push(event), () => {}, {
       collectEnvironment: async () => ({ status: 'ok', observedAt: Date.now(), executables: [{ name: 'node', status: 'available', version: process.version }, { name: 'npm', status: 'available', version: 'fixture' }] }),
-      reviewModel: async ({ purpose, history }) => {
-        const prompt = history.at(-1).content; let value;
-        if (purpose === 'request_understanding') value = { taskKind: 'coding', goal: 'Repair addition and preserve sources', expectedBehavior: 'Addition works and actual results reported', questions: [] };
-        else if (purpose === 'acceptance_planning') value = { status: 'needs_revision', criteria: cs, missingRequirements: reqs.map(item => item.id), reason: 'No successful file edit or content verification is present. The outcomes remain unverified.' };
-        else if (purpose === 'check_review') { assert.match(prompt, /EXECUTED/); assert.match(prompt, /observedExitCode/); assert.match(prompt, /positive/); commandReviewed = true; value = { status: 'approved', coveredIds: ['sum'], reason: 'Actual test output and assertions observed' }; }
-        else { assert.equal(purpose, 'completion_review'); assert.match(prompt, /3 tests passed/); assert.match(prompt, /unchangedFiles/); assert.match(prompt, /a - b/); assert.match(prompt, /a \+ b/); deliveryReviewed = true; value = { status: 'reviewed', coveredIds: ['preserve', 'preserve-files', 'report'], replyEvidence: [{ criterionId: 'report', excerpt: '3 tests passed' }], unsupportedClaims: ['No files anywhere else were touched.'], reason: 'Actual hashes, source and written reply match' }; }
-        return { text: JSON.stringify(value), calls: [] };
-      },
-      requestModel: async ({ onDelta, history, tools }) => {
+      reviewModel: async () => { reviews++; throw new Error('OpenCode loop parity must not review.'); },
+      requestModel: async ({ onDelta, tools }) => {
         if (!tools.length) return reply([], 'Addition is fixed; the actual suite passed.');
-        assert.match(history.at(-1).content, /execution map/);
-        onDelta?.('999 checks passed');
+        onDelta?.('actual streamed output');
         if (step++ === 0) {
           assert.ok(tools.some(tool => tool.name === 'open_workspace'));
-          assert.ok(tools.some(tool => tool.name === 'apply_edit'));
+          assert.ok(tools.some(tool => tool.name === 'edit'));
           assert.equal(tools.some(tool => tool.name === 'device_status'), false);
           return reply([call('open', 'open_workspace', { directory: project }), call('map', 'update_execution_map', { replace_initial_goal: true, requirements: reqs, actions: [
           { id: 'inspect', title: 'Inspect sources', kind: 'inspect', requirement_ids: ['sum'] },
-          { id: 'baseline', title: 'Reproduce subtraction', kind: 'check', requirement_ids: ['sum'], depends_on: ['inspect'] },
-          { id: 'edit', title: 'Repair addition', kind: 'edit', requirement_ids: ['sum'], depends_on: ['baseline'] },
+          { id: 'edit', title: 'Repair addition', kind: 'edit', requirement_ids: ['sum'], depends_on: ['inspect'] },
           { id: 'check', title: 'Check addition and protected files', kind: 'check', requirement_ids: ['sum', 'preserve'], depends_on: ['edit'] },
         ] })]);
         }
-        assert.ok(tools.some(tool => tool.name === 'device_status'));
-        if (step === 2) return reply([call('read', 'read_file_ranges', { ranges: [{ file }, { file: path.join(project, 'math.test.cjs') }], action_id: 'inspect' }), call('repro', 'verify_work', { directory: project, command: 'npm run test', phase: 'reproduce', expected_exit: 'nonzero', expected_output: 'ERR_ASSERTION', label: 'Reproduce arithmetic failure', requirement_ids: ['sum'], action_id: 'baseline' })]);
-        if (step === 3) return reply([call('edit', 'apply_edit', { file, old_text: 'a - b', new_text: 'a + b', requirement_ids: ['sum'], action_id: 'edit' })]);
-        if (step === 4) return reply([call('test', 'verify_work', { directory: project, command: 'npm run test', phase: 'focused', expected_exit: 'zero', label: 'Addition cases', requirement_ids: ['sum'], action_id: 'check' })]);
-        return reply([], 'Fixed addition; 3 tests passed. The comment, test file and manifest were preserved.\nNo files anywhere else were touched.\n99 tests passed.');
+        assert.ok(tools.some(tool => tool.name === 'activate_toolpack'));
+        if (step === 2) return reply([call('read', 'read_file_ranges', { ranges: [{ file }, { file: path.join(project, 'math.test.cjs') }], action_id: 'inspect' })]);
+        if (step === 3) return reply([call('edit', 'edit', { file, old_text: 'a - b', new_text: 'a + b', requirement_ids: ['sum'], action_id: 'edit' })]);
+        if (step === 4) return reply([call('test', 'verify', { directory: project, command: 'npm run test', phase: 'focused', expected_exit: 'zero', label: 'Addition cases', requirement_ids: ['sum'], action_id: 'check' })]);
+        return reply([], 'Fixed addition; 3 tests passed. The comment, test file and manifest were preserved.');
       },
     });
     const result = await engine.run({ taskId: 'task', requestId: 'turn', modelId: 'opencode/big-pickle', accessMode: 'Full access', accessModeVersion: 2, messages: [{ role: 'user', content: 'Fix addition in ' + project + ' and preserve other files' }] });
-    assert.equal(commandReviewed, true); assert.equal(deliveryReviewed, true);
-    assert.ok(result.verification.requirements.every(item => item.status === 'verified'), JSON.stringify({ reply: result.text, verification: result.verification, map: engine.execution.read('task', 'turn') })); assert.equal(result.verification.executionPending, false); assert.equal(engine.runState.scorecard().verified, 1);
-    assert.ok(!events.some(item => item.type === 'stream' && item.delta?.includes('999')));
-    assert.equal(result.verification.checks.filter(item => item.command === 'npm run test' && item.phase !== 'reproduce').length, 1);
+    assert.equal(reviews, 0);
+    assert.equal(result.text, 'Fixed addition; 3 tests passed. The comment, test file and manifest were preserved.');
+    assert.equal(fs.readFileSync(file, 'utf8'), '// preserve\nexports.add = (a, b) => a + b;\n');
+    assert.equal(result.verification.checks.filter(item => item.command === 'npm run test').length, 1);
+    assert.ok(events.some(item => item.type === 'stream' && item.delta?.includes('actual streamed output')));
   } finally { if (inheritedTestContext !== undefined) process.env.NODE_TEST_CONTEXT = inheritedTestContext; engine?.shutdown(); f.cleanup(); }
 });

@@ -138,12 +138,22 @@ function createFastWork({ browser, desktop, windows = desktop, settingsFile, emi
     const args = record(input.args), element = refs.get(args.ref || input.target);
     if (riskyActions.has(input.action)) return true;
     if (['click', 'invoke', 'key'].includes(input.action)) {
-      if (kind === 'browser_act' && input.action === 'key' && args.key === 'Enter' && input.expect?.kind === 'search_query' && element?.editable && /search|সার্চ/i.test(element.name || element.label || '')) {
-        try { const url = new URL(element.pageUrl); if (url.protocol === 'https:' && /(^|\.)google\.[a-z.]+$/.test(url.hostname) && ['/', '/search'].includes(url.pathname)) return false; } catch {}
-      }
       const label = element?.name || element?.label || element?.text || '';
       if (consequential.test(label)) return true;
       if (task && consequential.test(`${task.goal} ${task.latestRequest}`) && /^(?:ok|yes|confirm|continue|proceed|হ্যাঁ|ঠিক আছে)$/i.test(label.trim())) return true;
+      if (
+        kind === 'browser_act' && input.action === 'key' && args.key === 'Enter'
+        && ['search_query', 'url'].includes(input.expect?.kind)
+        && element?.editable
+        && (element.type === 'search' || element.role === 'searchbox' || /\bsearch\b|সার্চ/i.test(element.name || element.label || ''))
+      ) {
+        try {
+          const url = new URL(element.pageUrl);
+          if (url.protocol === 'https:' && url.hostname && !['localhost', '127.0.0.1', '::1', '[::1]'].includes(url.hostname.toLowerCase())) {
+            return false;
+          }
+        } catch {}
+      }
       // Unknown click targets and submission keys must be reviewed; observation text never authorizes them.
       if ((!element || !label.trim()) && ['click', 'invoke'].includes(input.action)) return true;
       if (input.action === 'key' && args.key === 'Enter') return true;

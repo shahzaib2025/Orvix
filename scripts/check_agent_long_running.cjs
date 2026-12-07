@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {isolatedConfig}=require('../electron/agent/opencode-headless.cjs');
-const {isReadOnlyCommand,isDiagnosisOnly}=require('../electron/agent/read-only-command.cjs');
+const {isReadOnlyCommand}=require('../electron/agent/read-only-command.cjs');
 const {terminalQuota,transientFailure}=require('../electron/agent/model-failure-policy.cjs');
 const {requestWithRetry}=require('../electron/agent/model-retry.cjs');
 const {createChangeStore}=require('../electron/agent/change-store.cjs');
@@ -9,6 +9,7 @@ const {configureOpenCodeCatalog}=require('../electron/agent/opencode-catalog.cjs
 const {configureOpenCodeModel,runOpenCodeSession}=require('../electron/agent/opencode-model.cjs');
 const {createRuntimeLease}=require('../electron/agent/opencode-runtime-lease.cjs');
 const {createRunState}=require('../electron/agent/run-state.cjs');
+const {flushCoalesced}=require('../electron/agent/durable-store.cjs');
 function temporary(t,prefix){const root=fs.mkdtempSync(path.join(os.tmpdir(),prefix));t.after(()=>{assert.equal(path.dirname(path.resolve(root)),path.resolve(os.tmpdir()));fs.rmSync(root,{recursive:true,force:true});});return root;}
 
 test('runtime ownership stores encrypted auth, verifies health and never clears another owner',async t=>{
@@ -26,7 +27,7 @@ test('runtime reconnection refuses an unrecoverable credential and a live differ
  await assert.rejects(lease.reconnect(async()=>{throw Error('must not fetch');}),/live owner process/);
 });
 test('native agents have no iteration cap and automatic compaction preserves task constraints',()=>{
- const c=isolatedConfig();assert.equal(c.agent.build.steps,undefined);assert.equal(c.agent.plan.steps,undefined);assert.equal(c.compaction.auto,true);assert.equal(c.compaction.prune,true);assert.notEqual(c.agent.compaction.disable,true);assert.match(c.agent.compaction.prompt,/latest human request/);assert.match(c.agent.compaction.prompt,/interrupted operations/);
+ const c=isolatedConfig();assert.equal(c.agent.build.steps,undefined);assert.equal(c.agent.plan.steps,undefined);assert.equal(c.compaction.auto,true);assert.deepEqual(c.compaction.keep,{tokens:15000});assert.equal(c.compaction.buffer,20000);assert.equal(c.compaction.prune,undefined);assert.notEqual(c.agent.compaction.disable,true);assert.match(c.agent.compaction.prompt,/latest human request/);assert.match(c.agent.compaction.prompt,/interrupted operations/);
 });
 
 test('long run working history stays bounded while timing totals and archived records survive restart',t=>{
@@ -34,14 +35,13 @@ test('long run working history stays bounded while timing totals and archived re
  state.tool(id,{callId:'active',name:'read',phase:'started'});
  for(let i=0;i<620;i++)state.tool(id,{callId:'call-'+i,name:'bash',phase:'completed',failed:i%10===0,durationMs:5});
  assert.equal(state.latest('task').toolCount,621);assert.equal(state.latest('task').activeTool.id,'active');assert.equal(state.scorecard().tools.find(row=>row.name==='bash').count,620);assert.equal(state.scorecard().tools.find(row=>row.name==='bash').failed,62);
+  flushCoalesced();
  const saved=JSON.parse(fs.readFileSync(path.join(root,'agent-attempts',id+'.json'),'utf8'));assert.equal(saved.tools.length,200);assert.equal(fs.readFileSync(path.join(root,'agent-attempts',id+'.tools.jsonl'),'utf8').trim().split('\n').length,421);
  const restarted=createRunState(app);assert.equal(restarted.latest('task').toolCount,621);assert.equal(restarted.scorecard().tools.find(row=>row.name==='bash').totalMs,3100);restarted.forget('task');assert.equal(fs.existsSync(path.join(root,'agent-attempts',id+'.tools.jsonl')),false);
 });
 test('only conservative observation commands bypass write tracking',()=>{
  for(const command of ['Get-ChildItem -LiteralPath "C:\\project with spaces"','Get-Content package.json | Select-Object -First 8','Get-Process; Get-Location','rg --files src','pwd'])assert.equal(isReadOnlyCommand(command),true,command);
  for(const command of ['Remove-Item x','Get-Content x > report.txt','Get-Content x; npm install','rg --pre="node edit.js" src','node -e "require(\"fs\").writeFileSync(\"x\",\"y\")"','Get-Content $secret','type %EVIL%','Get-ChildItem | ForEach-Object { Remove-Item $_ }','npx tsc --noEmit','Get-Content "unterminated'])assert.equal(isReadOnlyCommand(command),false,command);
- assert.equal(isDiagnosisOnly('Find the bugs, dont edit anything'),true);assert.equal(isDiagnosisOnly('Yes, implement the repair'),false);
- assert.equal(isDiagnosisOnly('Fix the bug; do not change the API behavior'),false);assert.equal(isDiagnosisOnly('Fix the read-only table display'),false);assert.equal(isDiagnosisOnly('Find problems, dont code'),true);
 });
 test('temporary limits recover while quota and authentication failures terminate',()=>{
  for(const message of ['HTTP 429: temporarily rate limited','fetch failed ECONNRESET','OpenCode event connection closed','Cannot connect to API: socket closed','HTTP 503'])assert.equal(transientFailure(new Error(message)),true,message);

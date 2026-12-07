@@ -1,21 +1,67 @@
+# ---------------------------------------------------------------------------
+# Orvix .gitignore
+# Never commit secrets. Local secrets belong in .env, which is ignored.
+# Run `npm run check:secrets` before pushing.
+# ---------------------------------------------------------------------------
+
+# Dependencies and build output
 node_modules/
 dist/
 release/
-build/
 scratch/
+*.tsbuildinfo
+
+# Build resources: keep installer assets, ignore generated bundles
+build/*
+!build/icons/
+!build/installer/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+client_secret*.json
+secrets/
+*.secret
+*.secrets
+
+# OS noise and logs
 .DS_Store
+Thumbs.db
 *.log
-benchmark-results*.json
+
+# Benchmark artifacts. Captured userData can contain API keys and personal data.
 benchmarks/.runs/
+benchmarks/**/results/
+benchmarks/**/runs/
+benchmarks/**/userData/
+benchmarks/**/artifacts/
+benchmark-results*.json
+
+# Script reports
 scripts/*.report.json
 scripts/*.audit.json
 scripts/*.validation.json
-.env
-.env.*
-*.tsbuildinfo
+
+# Temporary fixtures created inside scripts/ during test runs
+scripts/agent-precision-fixture-*/
+scripts/agent-steer-fixture-*/
+scripts/orvix-verification-*/
+scripts/*-fixture-*/
 
 # OCR model weights
 *.traineddata
+
+# Local development artifacts
+output/
+_inspect/
+.orvix-ui-shots/
+agent-project-maps/
+*.patch
 
 # Development research docs and specs
 FAST_PROFILE_RESEARCH*.md
@@ -26,3 +72,14 @@ OPENCODE_CHECKS.md
 orvix-startup.png
 orvix-fast-start.png
 orvix-history-collapsed.png
+
+# WhatsApp runtime data: sessions, contacts, memories and personal settings
+whatsapp-server/data/
+whatsapp-server/auth_session/
+whatsapp-server/dist/
+whatsapp-server/node_modules/
+**/auth_session/
+
+# Local agent task dumps and probe pages
+/Orvix-Project-v2
+_probe-*.html

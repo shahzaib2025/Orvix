@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0d0d0d">
+  <meta name="description" content="Orvix local remote access. Phase 2 local Agent bridge.">
+  <title>Orvix Remote · Local Agent</title>
+  <link rel="stylesheet" href="/mobile.css">
+</head>
+<body class="remote-body">
+  <main class="remote-shell">
+    <header class="remote-header">
+      <div class="remote-brand">
+        <div class="remote-mark" aria-hidden="true"><span></span></div>
+        <div>
+          <p class="eyebrow">Orvix</p>
+          <p class="remote-subtitle">Remote access</p>
+        </div>
+      </div>
+      <span class="phase-badge">Phase 2 · Local</span>
+    </header>
+
+    <section class="hero hero-compact" aria-labelledby="remote-title">
+      <p class="eyebrow">Local Agent bridge</p>
+      <h1 id="remote-title">Your Agent,<br><span>close at hand.</span></h1>
+      <p class="lede">Chat with the Agent, steer its current work, or cancel it. This is still a local-only page; desktop approvals stay on the desktop.</p>
+    </section>
+
+    <section class="status-card" aria-live="polite" aria-busy="true" id="status-card">
+      <div class="status-head">
+        <span class="status-dot is-checking" id="status-dot" aria-hidden="true"></span>
+        <div>
+          <strong id="status-title">Checking this browser…</strong>
+          <p id="status-detail">Verifying the local session.</p>
+        </div>
+      </div>
+      <dl class="status-grid">
+        <div><dt>Agent</dt><dd id="status-agent">Checking…</dd></div>
+        <div><dt>Mode</dt><dd id="status-mode">—</dd></div>
+        <div><dt>Transport</dt><dd>127.0.0.1 only</dd></div>
+        <div><dt>Session</dt><dd id="session-value">Checking…</dd></div>
+      </dl>
+      <button class="secondary-action" id="refresh-status" type="button">Refresh status</button>
+    </section>
+
+    <section class="conversation-card" aria-labelledby="conversation-title">
+      <div class="conversation-head">
+        <div>
+          <p class="eyebrow">Agent</p>
+          <h2 id="conversation-title">Conversation</h2>
+        </div>
+        <span class="conversation-mode" id="conversation-mode">Idle</span>
+      </div>
+      <div class="conversation" id="conversation" aria-live="polite" aria-label="Agent conversation">
+        <div class="conversation-empty" id="conversation-empty">Pair this browser and send a message to start.</div>
+      </div>
+      <form class="composer" id="composer">
+        <label class="sr-only" for="message">Message to the Agent</label>
+        <textarea id="message" rows="3" maxlength="8000" placeholder="Ask the Agent…" autocomplete="off"></textarea>
+        <div class="composer-actions">
+          <button class="primary-action" id="send-button" type="submit" disabled>Send</button>
+          <button class="secondary-action composer-cancel" id="cancel-button" type="button" hidden>Cancel task</button>
+        </div>
+        <p class="composer-hint" id="composer-hint">Waiting for the local session.</p>
+      </form>
+    </section>
+
+    <section class="local-notice" aria-label="Local only">
+      <span class="notice-mark" aria-hidden="true"></span>
+      <div>
+        <strong>Local only — no tunnel is running.</strong>
+        <p>This page is reachable on the Orvix computer right now. Phone access over the internet is not enabled yet. Approvals and Full access stay on the desktop.</p>
+      </div>
+    </section>
+
+    <footer class="remote-footer">
+      <span>Pairing link: single use · 5 minute limit</span>
+      <span>Session: 30 days · revoke all from the desktop</span>
+    </footer>
+  </main>
+  <script src="/mobile.js" defer></script>
+</body>
+</html>

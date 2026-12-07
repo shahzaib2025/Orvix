@@ -3,7 +3,7 @@ const {configureOpenCodeCatalog}=require('../electron/agent/opencode-catalog.cjs
 const {configureOpenCodeModel,runOpenCodeSession}=require('../electron/agent/opencode-model.cjs');
 const {createEvidenceStore}=require('../electron/agent/evidence-store.cjs');
 const {createExecutionMapStore}=require('../electron/agent/execution-map.cjs');
-const {createDecisionPlanner}=require('../electron/agent/decision-planning.cjs');
+const {createDecisionPlanner}=require('./legacy/decision-planning.cjs');
 
 function native(t,{progress=true,finish=true,setupMs=0,finishAfterMs=220}={}){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'orvix-planner-deadline-'));let stream,interval,completion;const calls=[];
@@ -58,14 +58,15 @@ test('user cancellation remains effective during cold conversation preparation',
  await assert.rejects(runOpenCodeSession({modelId:'opencode/fixture-free',parts:[],readOnly:true,conversation:true,timeoutMs:120,preparationTimeoutMs:600,signal:controller.signal}),/cancelled/);
  assert.equal(calls.filter(p=>p.endsWith('/prompt_async')).length,0);
 });
-test('a resumed run retries unavailable acceptance once, while reusing approved plans',async t=>{
+test('unavailable acceptance becomes a reusable provisional plan instead of retrying',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'orvix-planner-resume-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const app={getPath:()=>root},evidence=createEvidenceStore(app),execution=createExecutionMapStore(app,evidence);
  execution.ensure('task','turn','Repair the requested behavior','Full access');execution.update('task','turn',{replace_initial_goal:true,requirements:[{id:'behavior',text:'Requested behavior works',verification_types:['focused']}]});
  const args={execution,evidence,taskId:'task',requestId:'turn',signal:new AbortController().signal,publish(){}};let unavailableCalls=0;
  const first=createDecisionPlanner({...args,review:async()=>{unavailableCalls++;throw Error('OpenCode task timed out');}});
- assert.equal((await first.preflight({})).status,'unavailable');await first.preflight({});assert.equal(unavailableCalls,1);
+ const plan=await first.preflight({});
+ assert.equal(plan.status,'approved');assert.equal(plan.provisional,true);await first.preflight({});assert.equal(unavailableCalls,1);
  let retryCalls=0;const resumed=createDecisionPlanner({...args,review:async()=>{retryCalls++;return JSON.stringify({status:'approved',missingRequirements:[],reason:'Observed check planned',criteria:[{id:'works',requirementId:'behavior',description:'Behavior',observable:'Actual behavior matches requested result',negativeCase:'Incorrect behavior fails',method:'command'}]});}});
- assert.equal((await resumed.preflight({})).status,'approved');await resumed.preflight({});assert.equal(retryCalls,1);
+ assert.equal((await resumed.preflight({})).status,'approved');await resumed.preflight({});assert.equal(retryCalls,0);
  const approved=createDecisionPlanner({...args,review:async()=>{throw Error('Approved plan must be reused');}});assert.equal((await approved.preflight({})).status,'approved');
 });

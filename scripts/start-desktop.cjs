@@ -54,6 +54,9 @@ function startDesktop({ args = ['.'], runtime = require('electron'), env = proce
   child.once('close', (code, signal) => {
     signals.removeListener('SIGINT', interrupt);
     signals.removeListener('SIGTERM', terminate);
+    if (code !== 0 && code !== null && !failed && signal !== 'SIGINT') {
+      stderr.write(`[Orvix] Desktop process exited with code ${code}${signal ? ` (${signal})` : ''}\n`);
+    }
     onExit(failed ? 1 : (code ?? (signal === 'SIGINT' ? 130 : 1)));
   });
   return child;

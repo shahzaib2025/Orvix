@@ -24,6 +24,7 @@ extraResources:
     to: PC-Monitor-Test/extension
 asar: true
 asarUnpack:
+  - electron/agent/skills/**
   - electron/fast-file-native.ps1
   - electron/desktop-bar/controls.ps1
   - electron/desktop-bar/shortcuts.ps1
@@ -37,7 +38,6 @@ asarUnpack:
   - electron/opencode-models.json
   - electron/construction-access.ps1
   - electron/construction-recovery.ps1
-  - electron/agent/skills/**
   - electron/agent/static-preview.cjs
   - node_modules/opencode-ai/bin/**
   - node_modules/opencode-windows-*/bin/**
@@ -45,6 +45,8 @@ asarUnpack:
   - electron/construction-lock-native.cs
   - electron/agent/project-map-python.py
   - node_modules/@vscode/ripgrep-*/bin/**
+  - node_modules/oxlint/**
+  - node_modules/@oxlint/**
   - node_modules/tesseract.js/src/worker-script/node/**
   - node_modules/tesseract.js-core/**
 disableAsarIntegrity: true

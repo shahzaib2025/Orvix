@@ -74,7 +74,7 @@ const stopWatcher=setInterval(()=>{if(fs.existsSync(path.join(root,'STOP')))stop
       const supplied = skills.listSkills().filter(entry => text.includes(skills.readSkill(entry.id).instructions)).map(entry => entry.id);
       if (!capture.readOnly) assert.deepEqual([...supplied].sort(), run.expectedSkills, 'Full automatic skill instructions must reach the live native prompt');
       run.promptAudits.push({ file, readOnly: capture.readOnly, characters: text.length, systemHash: hash(capture.systemPrompt), fullSkillInstructionsDelivered: supplied,
-        mandatoryNativeBriefInstruction: text.includes('For a fresh whole website, or a new standalone hero, use orvix_visual_set_design_brief'),
+        mandatoryNativeBriefInstruction: text.includes('For a fresh whole website, or a new standalone hero, use orvix_visual_design_brief'),
         hasNonePolicy: text.includes('None is selected'), websiteProfileSkillDelivered: supplied.some(id => /^website_design(?:_|$)/.test(id)) });
       save();
       return runOpenCodeSession({ ...options, onRequest: async trace => { run.traces.push(trace); save(); await options.onRequest?.(trace); } });

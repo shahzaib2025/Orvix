@@ -17,7 +17,10 @@ export function useVisibleInterval(callback: () => void, delay: number | null) {
       timer = setInterval(refresh, delay);
     };
     document.addEventListener('visibilitychange', sync);
+    // Recovery path: Electron can miss visibilitychange on restore/focus,
+    // leaving a dead timer behind a visibly focused window.
+    window.addEventListener('focus', sync);
     sync();
-    return () => { stop(); document.removeEventListener('visibilitychange', sync); };
+    return () => { stop(); document.removeEventListener('visibilitychange', sync); window.removeEventListener('focus', sync); };
   }, [delay]);
 }

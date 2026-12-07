@@ -1,9 +1,9 @@
-const { GoogleGenAI } = require('@google/genai');
+const { googleGenAI } = require('./google-genai.cjs');
 const { getCandidateApiKeys } = require('./live-auth.cjs');
 const tools = [...require('../shared/browser-tools.json').functionDeclarations, ...require('../shared/work-tools.json').functionDeclarations].filter(tool => !['run_workflow','work_browser'].includes(tool.name));
 function createFastWorker(work, { client, clock = Date.now, maxSteps = 20, deadlineMs = 180000, onMetric = () => {} } = {}) {
   const active = new Map();
-  const ai = () => client || new GoogleGenAI({ apiKey: getCandidateApiKeys()[0], httpOptions: { apiVersion: 'v1beta', timeout: 20000 } });
+  const ai = () => client || googleGenAI({ apiKey: getCandidateApiKeys()[0], httpOptions: { apiVersion: 'v1beta', timeout: 20000 } });
   async function validate(model) {
     if (!getCandidateApiKeys().length && !client) throw new Error('Configure a Gemini API key first.');
     const result = await ai().models.get({ model });

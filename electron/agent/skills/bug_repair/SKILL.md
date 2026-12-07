@@ -1,3 +1,8 @@
+---
+name: bug_repair
+description: "Reproduce reported defects, trace their root cause across boundaries, preserve contracts, make focused repairs, and verify the original behavior with truthful evidence."
+---
+
 # Bug repair
 
 Use this skill for a reported defect, regression, crash, incorrect result, or broken interaction. Diagnose and repair within the user's authorized scope. A diagnosis-only request does not authorize implementation. Preserve working behavior, public contracts, user data, and unrelated changes. This guide supplies a reasoning workflow, not a mandatory model call, review gate, or permission grant.
@@ -8,7 +13,7 @@ For several dependent repairs, material ambiguity, scope changes, or recovery th
 
 Record the user-visible failure and expected behavior in the task contract. Identify the exact artifact, task/request, entrypoint, launch method, triggering input, and relevant environment from available evidence. Separate facts from hypotheses. A pasted log or screenshot is evidence of a symptom, not proof of its cause. Reuse existing current evidence before issuing redundant commands. Ask a focused question only when a missing fact materially prevents diagnosis.
 
-Use verify_work with phase reproduce and a specific expected output when feasible. A safe reproducer should exercise the reported behavior, not just import a module or compile the project. A failing command establishes reproduction only when its output matches the intended failure; an unrelated installation or environment error does not. Avoid destructive reproduction, real purchases, outgoing messages, or production writes without applicable authorization. If reproduction is unavailable, state that limit and investigate the observable code path without claiming confirmation.
+Use verify with phase reproduce and a specific expected output when feasible. A safe reproducer should exercise the reported behavior, not just import a module or compile the project. A failing command establishes reproduction only when its output matches the intended failure; an unrelated installation or environment error does not. Avoid destructive reproduction, real purchases, outgoing messages, or production writes without applicable authorization. If reproduction is unavailable, state that limit and investigate the observable code path without claiming confirmation.
 
 For browser or Electron renderer behavior, also read browser_verification. For a WebGL defect, read threejs; for external model/texture failures, combine it with gltf_assets when relevant. Use available tools and their actual schemas; do not invent tool names, parameters, or unavailable capabilities.
 

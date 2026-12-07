@@ -131,11 +131,11 @@ test('Kilo credentials persist through the existing encrypted store and JWTs are
 test('Kilo catalog loading can be cancelled before any model or tool runs', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-kilo-cancel-'));
   const original = global.fetch;
-  let finish;
+  let finish, engine;
   try {
     configureKiloCatalog(dir);
     global.fetch = () => new Promise(resolve => { finish = resolve; });
-    const engine = createAgentEngine({ getPath: () => dir }, { getKey: () => 'test-key' }, () => {}, null,
+    engine = createAgentEngine({ getPath: () => dir }, { getKey: () => 'test-key' }, () => {}, null,
       { requestModel: async () => { throw new Error('Model must not run after cancellation'); } });
     const run = engine.run({ taskId: 'cancel-test', requestId: 'cancel-turn', modelId: 'kilo/sample/code:free', accessMode: 'Plan', accessModeVersion: 2, messages: [{ role: 'user', content: 'yo' }] });
     assert.equal(engine.isRunning('cancel-test'), true);
@@ -144,7 +144,7 @@ test('Kilo catalog loading can be cancelled before any model or tool runs', asyn
     assert.equal(engine.isRunning('cancel-test'), false);
     finish(Response.json({ data: [free('sample/code:free')] }));
     await refreshKiloCatalog();
-  } finally { global.fetch = original; fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { engine?.shutdown(); global.fetch = original; fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a fresh Kilo catalog starts a model without another catalog request', async () => {

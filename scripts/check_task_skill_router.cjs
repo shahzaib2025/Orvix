@@ -5,6 +5,35 @@ const {createSkillPolicy}=require('../electron/agent/skill-policy.cjs');
 const {createEvidenceStore}=require('../electron/agent/evidence-store.cjs');
 const skills=require('../electron/agent/skill-library.cjs');
 const ids=(request,options={})=>selectTaskSkills(request,{designProfile:'none',...options}).map(s=>s.id).sort();
+const appIds=request=>selectTaskSkills(request,{designProfile:'app',policy:createSkillPolicy('app',request)}).map(s=>s.id).sort();
+
+test('app profile routes functional builds to the app track and never the website competition',()=>{
+ assert.deepEqual(appIds('make a website for excel use and charts'),['app_design_max','browser_verification','visual_composition']);
+ assert.deepEqual(appIds('build an admin dashboard with user table'),['app_design_max','browser_verification','visual_composition']);
+ assert.ok(!appIds('Create a new premium website for a pottery studio.').includes('website_layout_options'),'app builds fresh sites direct');
+ assert.ok(!appIds('Develop two website layout options only. Do not build a website.').includes('website_layout_options'),'option tool is website-MAX-only');
+ assert.ok(!appIds('Create a premium website.').includes('website_design'),'app never loads website skills');
+ assert.ok(!appIds('Create a premium website.').includes('website_design_max'),'app never loads website MAX');
+});
+test('medium applies its craft to functional UI builds while leaving CLI and backend work direct',()=>{
+ const mediumIds=request=>selectTaskSkills(request,{designProfile:'medium',policy:createSkillPolicy('medium',request)}).map(s=>s.id);
+ for(const request of ['build an admin dashboard with user table','Build a dashboard app with a data table and charts','make a website for excel use and charts','Build a booking manager UI']){
+  const selected=mediumIds(request);
+  assert.ok(selected.includes('website_design_medium'),request);
+  assert.ok(selected.includes('visual_composition'),request);
+  assert.ok(selected.includes('browser_verification'),request);
+  assert.ok(!selected.includes('website_layout_options'),request+' stays direct');
+ }
+ for(const request of ['Build a CLI tool that renames files','Write a Node script that renames files in a folder','Fix the backend API error'])
+  assert.ok(!mediumIds(request).includes('website_design_medium'),request);
+});
+test('functional UI requests unlock the managed visual preview pack',()=>{
+ const {detectRequiredPacks}=require('../electron/agent/engine.cjs');
+ for(const request of ['build an admin dashboard with user table','Build a dashboard app with a data table and charts','Create an Excel spreadsheet with editable cells'])
+  assert.ok(detectRequiredPacks(request).includes('visual_design'),request);
+ for(const request of ['Build an analytics system','Build a data pipeline','Write a Node script that renames files in a folder'])
+  assert.ok(!detectRequiredPacks(request).includes('visual_design'),request);
+});
 
 test('terminal report-and-stop delivery does not suppress build skills in any profile',()=>{
  const brief='Create a premium website hero. Then test the browser button at desktop and mobile widths, report observed results, and stop.';
@@ -60,7 +89,7 @@ test('continuation uses only the same task previous request; unrelated work repl
 function fixture(t){const root=fs.mkdtempSync(path.join(os.tmpdir(),'orvix-auto-skills-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));return createEvidenceStore({getPath:()=>root});}
 test('local loads record successful evidence and reuse unchanged content without duplicate read events',t=>{
  const evidence=fixture(t),events=[];
- const args={request:'Fix code, then extend tests.',designProfile:'none',evidence,taskId:'task',requestId:'first',emit:e=>events.push(e)};
+ const args={request:'Fix code and follow the bug_repair skill, then extend tests and follow the change_review, project_testing and task_planning skills.',designProfile:'none',evidence,taskId:'task',requestId:'first',emit:e=>events.push(e)};
   const first=prepareTaskSkills(args);assert.equal(first.loaded.length,4);assert.ok(first.text.includes('# Task planning and clarification'));
  assert.ok(first.selection.every(s=>s.reason&&s.status==='loaded'&&s.evidenceId));
  const before=events.length;
@@ -69,7 +98,7 @@ test('local loads record successful evidence and reuse unchanged content without
  assert.deepEqual(next.loaded.map(s=>s.evidenceId),first.loaded.map(s=>s.evidenceId));
 });
 test('changed instructions get fresh evidence and unreadable instructions are never marked loaded',t=>{
- const evidence=fixture(t),args={request:'Fix code.',designProfile:'none',evidence,taskId:'task',requestId:'first'};
+ const evidence=fixture(t),args={request:'Fix code. Follow the bug_repair skill.',designProfile:'none',evidence,taskId:'task',requestId:'first'};
  const first=prepareTaskSkills(args),original=skills.readSkill;
  t.after(()=>{skills.readSkill=original;});
  skills.readSkill=id=>({...original(id),contentHash:'a'.repeat(64),instructions:'# Changed repair guidance'});
@@ -88,9 +117,7 @@ test('regular executor receives relevant full guidance before its first model ca
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'orvix-auto-skills-engine-'));
  const {createAgentEngine}=require('../electron/agent/engine.cjs');let calls=0;
  const engine=createAgentEngine({getPath:()=>root},{getKey:()=> 'fixture-key'},()=>{},()=>{}, {
-  reviewModel:async({purpose})=>({text:JSON.stringify(purpose==='request_understanding'
-    ? {goal:'Plan the code repair',feature:'backend code',trigger:'request',expectedBehavior:'Describe dependent work',assumptions:[],examples:[],questions:[],exclusions:[]}
-    : {status:'approved',criteria:[],missingRequirements:[],reason:'Read-only planning'}),calls:[]}),
+  reviewModel:async()=>({text:JSON.stringify({status:'approved',criteria:[],missingRequirements:[],reason:'Read-only planning'}),calls:[]}),
   requestModel:async({history})=>{
     calls++;const text=history.filter(m=>typeof m.content==='string').map(m=>m.content).join('\n');
     assert.match(text,/# Bug repair/);assert.match(text,/# Change review/);assert.match(text,/# Project-specific testing/);assert.match(text,/# Task planning and clarification/);
@@ -99,7 +126,7 @@ test('regular executor receives relevant full guidance before its first model ca
   }
  });
  t.after(()=>{engine.shutdown();fs.rmSync(root,{recursive:true,force:true});});
- await engine.run({taskId:'router-task',requestId:'router-turn',modelId:'opencode/big-pickle',designProfile:'none',accessMode:'Plan',accessModeVersion:2,messages:[{role:'user',content:'Plan a repair of backend code, then extend tests.'}]});
+ await engine.run({taskId:'router-task',requestId:'router-turn',modelId:'opencode/big-pickle',designProfile:'none',accessMode:'Plan',accessModeVersion:2,messages:[{role:'user',content:'Plan a repair of backend code, then extend tests. Follow the bug_repair, change_review, project_testing and task_planning skills.'}]});
   assert.equal(calls,1);assert.deepEqual(engine.taskMemory.read('router-task').loadedSkills.map(s=>s.id).sort(),['bug_repair','change_review','project_testing','task_planning']);
  assert.deepEqual(engine.workspaces.list('router-task'),[]);
 });

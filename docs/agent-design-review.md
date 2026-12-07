@@ -17,7 +17,7 @@ Use an image-capable model for visual review. A model that does not advertise im
 
 ## Flow
 
-1. The builder uses shared design guidance to choose a direction, define an audience and primary action, and record a task-specific brief with `set_design_brief`. References and constraints support a distinct design rather than a prescribed component template.
+1. The builder uses shared design guidance to choose a direction, define an audience and primary action, and record a task-specific brief with `design_brief`. References and constraints support a distinct design rather than a prescribed component template.
 2. The builder uses the existing local preview tools to capture relevant desktop/mobile layouts and check the primary interaction. Captures include image references, viewport labels, source fingerprints, browser metrics and assertions.
 3. A separate reviewer call receives the original request, chosen brief, captured images, compact browser observations and up to two attached references. Its rubric covers fit, originality, composition, typography, imagery, useful layering, mobile craft and usability. It returns at most five actionable issues and preservation notes; no numerical premium score.
 4. Material issues return one targeted batch of feedback to the builder. Fresh evidence is required after source changes. Unchanged candidates reuse their review. Balanced stops after one revision; Thorough is bounded at three.

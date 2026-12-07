@@ -82,7 +82,7 @@ app.whenReady().then(async()=>{
  try{resumed=await runTurn('resume-'+crypto.randomUUID());}catch(e){report.resumeError=e.message;}
  report.turns.push({turn:2,durationMs:Date.now()-resumeStart,text:resumed?.text??null,verification:resumed?.verification??null});
  report.final=grade();report.finalSkills=engine.taskMemory.read(taskId)?.loadedSkills??[];
- report.executions=report.events.filter(e=>e.phase==='completed'&&!e.failed&&['bash','run_command','verify_work'].includes(e.name));
+ report.executions=report.events.filter(e=>e.phase==='completed'&&!e.failed&&['bash','run_command','verify','verify_work'].includes(e.name));
  report.packagePreserved=fs.readFileSync(path.join(project,'package.json'),'utf8')===fixtures['package.json'];
  report.reportCreated=fs.existsSync(path.join(project,'REPORT.md'));
  report.extendedTests=fs.readFileSync(path.join(project,'math.test.cjs'),'utf8')!==fixtures['math.test.cjs'];

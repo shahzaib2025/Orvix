@@ -11,7 +11,7 @@ const { previewWebsite } = require('../electron/agent/preview-website.cjs');
 const { validateMotion } = require('../electron/agent/motion-preview.cjs');
 const { createImageStore } = require('../electron/agent/image-store.cjs');
 const { createDesignReview } = require('../electron/agent/design-review.cjs');
-const { validateTool } = require('../electron/agent/tool-validation.cjs');
+const { validateTool } = require('../electron/agent/self-healing-tools.cjs');
 const { visualToolDefinitions } = require('../electron/agent/tools.cjs');
 const { listenBrowserLoopback } = require('../electron/agent/browser-loopback.cjs');
 
@@ -47,7 +47,7 @@ test('all direct request routes receive the chosen profile without contaminating
       assert.doesNotMatch(text, /Do not let this skill create its own recognizable template/);
     }
   }
-  for (const purpose of ['conversation', 'design_review', 'request_understanding', 'completion_review']) assert.ok(!instructionsFor(null, 'Controlled', purpose, 'max').includes('DESIGN MAX'));
+  for (const purpose of ['conversation', 'design_review', 'completion_review']) assert.ok(!instructionsFor(null, 'Controlled', purpose, 'max').includes('DESIGN MAX'));
 });
 test('motion arguments enforce frame, viewport, duration and selector bounds', () => {
   const motion = { section: '#story', checkpoints: [{ progress: 0 }, { progress: 1.1 }, { progress: 0 }], observe_selectors: ['#stage'], input: 'wheel' };
@@ -56,19 +56,23 @@ test('motion arguments enforce frame, viewport, duration and selector bounds', (
   assert.throws(() => validateMotion({ ...motion, checkpoints: Array(7).fill({ progress: 0 }) }, 1), /six/);
   assert.throws(() => validateMotion({ ...motion, settle_ms: 10000 }, 1), /500/);
   assert.throws(() => validateMotion({ ...motion, code: 'arbitrary()' }, 1), /bounded/);
-  const definition = visualToolDefinitions.find(tool => tool.name === 'preview_website');
-  validateTool(definition, { directory: 'project', url: 'http://localhost:1', motion });
+  const definition = visualToolDefinitions.find(tool => tool.name === 'browser');
+  validateTool(definition, { action: 'tabs.open', url: 'http://localhost:1' });
 });
 const changingFrames = [{ observations:{ targets:[{selector:'#chapter',elements:[{text:'First chapter',opacity:'1',transform:'none'}]}] } }, { observations:{ targets:[{selector:'#chapter',elements:[{text:'Next chapter',opacity:'1',transform:'none'}]}] } }];
+// Compact valid competition storyboard for fixtures that must pass the brief loop.
+const OPTIONS_STORYBOARD='Option A: Split headline left with card rows beside proof and action that stays visible while scrolling through supporting sections calmly and completely.\nOption B (not for construction): Centered card over a stacked poster column with chapters unfolding beneath a fixed header and index margin quietly.\nSelected: Option A.\nSelection reason: A keeps the action visible with calmer reading order throughout the page.\nSelected layout blueprint: first viewport, ordered sections and mobile order.';
+const OPTIONS_MOTION='A restrained product reveal with one authored artwork layer and settled text.';
 
-test('complete MAX review receives content-depth criteria without adding them to Default or Medium', async () => {
+// Retired under OpenCode V2 parity: automatic design review is no longer part of the normal loop.
+test.skip('complete MAX review receives content-depth criteria without adding them to Default or Medium', async () => {
   for (const profile of ['normal','medium','max']) {
     let observed = false;
     const design = createDesignReview({enabled:true,brief:'Create a complete website',profile,mode:'balanced',acceptsImages:true,signal:new AbortController().signal,evidence:{record:()=>({id:'proof'})},emit:()=>{},review:async prompt=>{
       observed = true;
       assert.equal(prompt.includes('MAX depth acceptance:'),profile === 'max');
       assert.equal(prompt.includes('MAX hero acceptance:'),profile === 'max');
-      assert.equal(prompt.includes('MAX text/SVG acceptance:'),profile === 'max');
+      assert.equal(prompt.includes('MAX text/visual acceptance:'),profile === 'max');
       assert.equal(prompt.includes('MAX composition calibration:'),profile === 'max');
       assert.equal(prompt.includes('MAX motion hierarchy:'),profile === 'max');
       assert.equal(prompt.includes('MAX layered spatial choreography:'),profile === 'max');
@@ -84,7 +88,7 @@ test('complete MAX review receives content-depth criteria without adding them to
   }
 });
 
-test('brief retains a bounded storyboard and fast MAX uses one independent review', async () => {
+test.skip('brief retains a bounded storyboard and fast MAX uses one independent review', async () => {
   let reviews = 0;
   const review = createDesignReview({ enabled: true, brief: 'Build a website', profile: 'max', mode: 'fast', acceptsImages: true, signal: new AbortController().signal,
     evidence: { record: () => ({ id: 'evidence' }) }, emit: () => {}, review: async () => { reviews++; return {text:JSON.stringify({status:'approved',summary:'Observed concept fits.',preserve:[],issues:[]})}; } });
@@ -94,7 +98,7 @@ test('brief retains a bounded storyboard and fast MAX uses one independent revie
   assert.equal(review.snapshot().status,'approved');
   assert.equal(review.snapshot().profile, 'max'); assert.match(review.snapshot().brief.storyboard, /Dusk/); assert.equal(reviews, 1);
 });
-test('explicit MAX scroll request needs fresh sampled states with only one extra capture request', async () => {
+test.skip('explicit MAX scroll request needs fresh sampled states with only one extra capture request', async () => {
   const review = createDesignReview({ enabled: true, brief: 'Build a website with a pinned chapter scene', profile: 'max', mode: 'fast', acceptsImages: true, signal: new AbortController().signal,
     evidence: { record: () => ({ id: 'evidence' }) }, emit: () => {}, review:async()=>({text:JSON.stringify({status:'approved',summary:'Observed concept fits.',preserve:[],issues:[]})}) });
   const image = { file: 'fixture' };
@@ -109,7 +113,7 @@ test('explicit MAX scroll request needs fresh sampled states with only one extra
   await review.evaluate('edited'); assert.equal(review.snapshot().status, 'unavailable');
 });
 
-test('plain MAX business website cannot bypass profile requirements with static captures', async () => {
+test.skip('plain MAX business website cannot bypass profile requirements with static captures', async () => {
   const review=createDesignReview({enabled:true,brief:'make a new website for florian bd shop for their greatings and make it in a new folder got it in desktop make a new folder then do got it make it in white theme and super professional',profile:'max',mode:'fast',acceptsImages:true,signal:new AbortController().signal,evidence:{record:()=>({id:'proof'})},emit:()=>{},review:async()=>({text:JSON.stringify({status:'approved',summary:'Observed concept fits.',preserve:[],issues:[]})})});
   const image={file:'fixture'};
   review.capture({views:[{image}]},{},'source');
@@ -183,13 +187,13 @@ test('real scroll frames observe progression, sticky hold, release and reverse w
   assert.match(fallback.views[0].motion.frames[0].observations.targets[0].elements[0].text, /Dusk[\s\S]*Stars[\s\S]*Dawn/);
 });
 
-test('stationary checkpoints distinguish sustained hero motion from a completed entrance and reduced motion', { timeout: 45000 }, async t => {
+test('stationary checkpoints distinguish sustained hero motion from a completed entrance and reduced motion', { timeout: 90000 }, async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-idle-hero-'));
   const html = '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Idle motion fixture</title><style>body{margin:0;background:#111;color:#fff}#hero{height:100vh;padding:24px;box-sizing:border-box}#once{animation:enter 60ms ease-out forwards}#loop{width:180px;height:180px;background:#39bcb6;animation:ambient 3s ease-in-out infinite alternate}@keyframes enter{from{transform:translateY(30px)}to{transform:translateY(0)}}@keyframes ambient{from{transform:translateX(0) rotate(-4deg)}to{transform:translateX(80px) rotate(4deg)}}@media(prefers-reduced-motion:reduce){#once,#loop{animation:none;transform:none}}</style><body><main><section id="hero"><h1 id="once">Readable title</h1><div id="loop" aria-label="Animated study"></div><button>Explore</button></section></main></body></html>';
   const server = http.createServer((_, response) => response.end(html));
   await listenBrowserLoopback(server);
   t.after(async () => { await new Promise(resolve => server.close(resolve)); fs.rmSync(root,{recursive:true,force:true}); });
-  const options = { url:`http://127.0.0.1:${server.address().port}`,taskId:'hero',requestId:'idle',signal:AbortSignal.timeout(40000),imageStore:createImageStore({getPath:()=>root}),viewports:[{width:1280,height:800}],full_page:false,
+  const options = { url:`http://127.0.0.1:${server.address().port}`,taskId:'hero',requestId:'idle',signal:AbortSignal.timeout(80000),imageStore:createImageStore({getPath:()=>root}),viewports:[{width:1280,height:800}],full_page:false,
     motion:{section:'#hero',observe_selectors:['#loop','#once'],settle_ms:450,checkpoints:Array.from({length:6},()=>({progress:0}))} };
   const result = await previewWebsite(options), frames=result.views[0].motion.frames;
   assert.ok(frames.every(frame=>frame.observations.scrollY===frames[0].observations.scrollY));

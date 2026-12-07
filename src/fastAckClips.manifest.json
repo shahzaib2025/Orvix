@@ -1,0 +1,701 @@
+{
+  "version": 1,
+  "acks": {
+    "আচ্ছা, বর্তমান অবস্থাটা দেখি।": {
+      "text": "আসুন, দেখে নিই।",
+      "files": [
+        "ack-cfd60215e730-0.b64"
+      ]
+    },
+    "আচ্ছা, তথ্যটা খুঁজে দেখি।": {
+      "text": "তথ্যটা খুঁজে দেখি।",
+      "files": [
+        "ack-ad16e7800a8a-0.b64"
+      ]
+    },
+    "আচ্ছা, খুঁজে দেখি।": {
+      "text": "আচ্ছা, খুঁজে দেখি।",
+      "files": [
+        "ack-a8f969f8973d.b64"
+      ]
+    },
+    "হুম, পছন্দটা বেছে নিই।": {
+      "text": "অপশনটি সিলেক্ট করি।",
+      "files": [
+        "ack-51dc4ae5dde4-0.b64"
+      ]
+    },
+    "আচ্ছা, খুলে দেখি।": {
+      "text": "আচ্ছা, খুলে দেখি।",
+      "files": [
+        "ack-72000ea41cc3.b64"
+      ]
+    },
+    "হুম, পেজটা পড়ে দেখি।": {
+      "text": "আচ্ছা, পেজটা পড়ে দেখি।",
+      "files": [
+        "ack-c41d962b05e5-0.b64"
+      ]
+    },
+    "আচ্ছা, বন্ধ করি।": {
+      "text": "আচ্ছা, বন্ধ করি।",
+      "files": [
+        "ack-b6d0b23ccb14.b64"
+      ]
+    },
+    "আচ্ছা, বেছে নেওয়া জায়গায় চাপি।": {
+      "text": "আচ্ছা, বেছে নেওয়া জায়গায় চাপি।",
+      "files": [
+        "ack-8ff91a0005a3.b64"
+      ]
+    },
+    "আচ্ছা, চালু করি।": {
+      "text": "আচ্ছা, এটা প্লে করছি।",
+      "files": [
+        "ack-40276ea0b6ff-0.b64"
+      ]
+    },
+    "আচ্ছা, ফাইলের তালিকাটা দেখি।": {
+      "text": "আচ্ছা, ফাইলের তালিকাটা দেখি।",
+      "files": [
+        "ack-6dfe8f87e6da.b64"
+      ]
+    },
+    "আচ্ছা, আবহাওয়াটা দেখে নিই।": {
+      "text": "আচ্ছা, আবহাওয়াটা দেখে নিই।",
+      "files": [
+        "ack-12cc88a8c91d.b64"
+      ]
+    },
+    "আচ্ছা, পেজটা সরিয়ে দেখি।": {
+      "text": "আচ্ছা, পেজটা সরিয়ে দেখি।",
+      "files": [
+        "ack-14a40b183e12.b64"
+      ]
+    },
+    "Okay, reading the page.": {
+      "text": "Okay, reading the page.",
+      "files": [
+        "ack-b96bc976ab85.b64"
+      ]
+    },
+    "আচ্ছা, লিখে দিই।": {
+      "text": "আচ্ছা, লিখে ফেলছি।",
+      "files": [
+        "ack-a736f369c506-0.b64"
+      ]
+    },
+    "Okay, searching for it.": {
+      "text": "Let me search for that.",
+      "files": [
+        "ack-d774a49b182b-0.b64"
+      ]
+    },
+    "Okay, pausing the media.": {
+      "text": "Okay, pausing the media.",
+      "files": [
+        "ack-630fe178c4ec.b64"
+      ]
+    },
+    "Okay, selecting the requested option.": {
+      "text": "Okay, selecting the requested option.",
+      "files": [
+        "ack-728851f34f35.b64"
+      ]
+    },
+    "Okay, opening it.": {
+      "text": "Okay, opening it.",
+      "files": [
+        "ack-410de53e6995.b64"
+      ]
+    },
+    "Okay, minimizing the window.": {
+      "text": "Let me minimize that.",
+      "files": [
+        "ack-dded2b0cab94-0.b64"
+      ]
+    },
+    "Okay, closing it.": {
+      "text": "Let me close that.",
+      "files": [
+        "ack-1662c83fe411-0.b64"
+      ]
+    },
+    "Okay, starting the media.": {
+      "text": "Okay, starting the media.",
+      "files": [
+        "ack-56a0770917c6.b64"
+      ]
+    },
+    "Okay, scrolling the page.": {
+      "text": "Let me scroll now.",
+      "files": [
+        "ack-9a35ce395b64-0.b64"
+      ]
+    },
+    "Okay, reading the file.": {
+      "text": "Let me read this file.",
+      "files": [
+        "ack-29e1169ad0a3-0.b64"
+      ]
+    },
+    "Okay, checking the file list.": {
+      "text": "Let me check the files.",
+      "files": [
+        "ack-83f35e9962ef-0.b64"
+      ]
+    },
+    "Okay, checking the weather.": {
+      "text": "Let me check the weather.",
+      "files": [
+        "ack-c57fecfa4b4a-0.b64"
+      ]
+    },
+    "Okay, starting the next operation.": {
+      "text": "Let me take a look.",
+      "files": [
+        "ack-af49349f6396-0.b64"
+      ]
+    },
+    "Okay, trying that action again.": {
+      "text": "Okay, trying that action again.",
+      "files": [
+        "ack-e3407fb2ec48.b64"
+      ]
+    },
+    "আচ্ছা, উইন্ডোটা ছোট করি।": {
+      "text": "আচ্ছা, উইন্ডোটা ছোট করি।",
+      "files": [
+        "ack-41b9827748bb-0.b64"
+      ]
+    },
+    "Okay, searching for the information.": {
+      "text": "Okay, searching for the information.",
+      "files": [
+        "ack-9f9840b87191-0.b64"
+      ]
+    },
+    "Okay, checking the current state.": {
+      "text": "Okay, checking the current state.",
+      "files": [
+        "ack-a2c8b952cbed-0.b64"
+      ]
+    },
+    "আচ্ছা, মিডিয়া থামাই।": {
+      "text": "আচ্ছা, মিডিয়া থামাই।",
+      "files": [
+        "ack-11020c072c7f-0.b64"
+      ]
+    },
+    "আচ্ছা, উইন্ডোটা বড় করি।": {
+      "text": "আচ্ছা, উইন্ডোটা বড় করি।",
+      "files": [
+        "ack-fc4c9f61b525.b64"
+      ]
+    },
+    "Let me maximize that.": {
+      "text": "Let me maximize that.",
+      "files": [
+        "ack-2128e782401e-0.b64"
+      ]
+    },
+    "Okay, bringing the window forward.": {
+      "text": "Okay, bringing the window forward.",
+      "files": [
+        "ack-a2144ecb2b2c-0.b64"
+      ]
+    },
+    "Let me click that.": {
+      "text": "Let me click that.",
+      "files": [
+        "ack-3dad576e4261-0.b64"
+      ]
+    },
+    "Let me restore that.": {
+      "text": "Let me restore that.",
+      "files": [
+        "ack-b824f2f0b4b6-0.b64"
+      ]
+    },
+    "আচ্ছা, উইন্ডোটা সামনে আনি।": {
+      "text": "আচ্ছা, উইন্ডোটা সামনে আনি।",
+      "files": [
+        "ack-4c15130fe8dd-0.b64"
+      ]
+    },
+    "আচ্ছা, উইন্ডোটা ফিরিয়ে আনি।": {
+      "text": "আচ্ছা, উইন্ডোটা ফিরিয়ে আনি।",
+      "files": [
+        "ack-813d5ce14156.b64"
+      ]
+    },
+    "আচ্ছা, ঢাকার আবহাওয়া দেখি।": {
+      "text": "আচ্ছা, ঢাকার আবহাওয়া দেখি।",
+      "files": [
+        "ack-0e51b8a23a1a.b64"
+      ]
+    },
+    "এবার চট্টগ্রামেরটা দেখি।": {
+      "text": "এবার চট্টগ্রামেরটা দেখি।",
+      "files": [
+        "ack-b657d02d89b6.b64"
+      ]
+    },
+    "রাজশাহীর আবহাওয়া দেখে নিই।": {
+      "text": "রাজশাহীর আবহাওয়া দেখে নিই।",
+      "files": [
+        "ack-47b67157a058.b64"
+      ]
+    },
+    "এবার খুলনার খবর নিই।": {
+      "text": "আচ্ছা, খুলনার আবহাওয়াটা দেখি।",
+      "files": [
+        "ack-0f77ed5f5148-0.b64"
+      ]
+    },
+    "এবার সিলেটেরটা দেখে নিই।": {
+      "text": "সিলেটের আবহাওয়ার খবরটা নিচ্ছি।",
+      "files": [
+        "ack-badb1be452e8-0.b64"
+      ]
+    },
+    "বরিশালের আবহাওয়াটা দেখি।": {
+      "text": "আচ্ছা, বরিশালের আবহাওয়াটা দেখি।",
+      "files": [
+        "ack-c6dc7b0fea42-0.b64"
+      ]
+    },
+    "Let me check Dhaka.": {
+      "text": "Checking Dhaka's weather now.",
+      "files": [
+        "ack-2cd833b7cb78-0.b64"
+      ]
+    },
+    "রংপুরের খবরটাও নিই।": {
+      "text": "চলুন, রংপুরের আবহাওয়া দেখে নেওয়া যাক।",
+      "files": [
+        "ack-bae3f05b8d04-0.b64"
+      ]
+    },
+    "এবার ময়মনসিংহেরটা দেখি।": {
+      "text": "আচ্ছা, ময়মনসিংহের আবহাওয়াটা দেখি।",
+      "files": [
+        "ack-59e4dc3bf957-0.b64"
+      ]
+    },
+    "Let me check Rajshahi.": {
+      "text": "Looking up Rajshahi's weather.",
+      "files": [
+        "ack-152652af9cc1-0.b64"
+      ]
+    },
+    "Next, checking Chattogram.": {
+      "text": "Checking Chattogram's weather now.",
+      "files": [
+        "ack-205e53f2177c-0.b64"
+      ]
+    },
+    "Next, checking Khulna.": {
+      "text": "Looking up Khulna's weather.",
+      "files": [
+        "ack-2b7a0d1e738c-0.b64"
+      ]
+    },
+    "Next, checking Sylhet.": {
+      "text": "Next, checking Sylhet.",
+      "files": [
+        "ack-9f2debb30b22-0.b64"
+      ]
+    },
+    "Let me check Barishal.": {
+      "text": "Checking Barishal's weather.",
+      "files": [
+        "ack-c18ea1c27f70-0.b64"
+      ]
+    },
+    "Next, checking Mymensingh.": {
+      "text": "Next, checking Mymensingh.",
+      "files": [
+        "ack-ec2edc0a7a2c-0.b64"
+      ]
+    },
+    "Let me check Rangpur.": {
+      "text": "Checking the weather in Rangpur.",
+      "files": [
+        "ack-2e7dca15744e-0.b64"
+      ]
+    },
+    "Let me look that up.": {
+      "text": "Let me look that up.",
+      "files": [
+        "ack-5f1365bcff78-0.b64"
+      ]
+    },
+    "Let me prepare that file.": {
+      "text": "Let me prepare that file.",
+      "files": [
+        "ack-c827c31c7ecb-0.b64"
+      ]
+    },
+    "I'll check that.": {
+      "text": "I'll check that.",
+      "files": [
+        "ack-4fab67ba559b-0.b64"
+      ]
+    },
+    "Let me check the weather.": {
+      "text": "Let me check the weather.",
+      "files": [
+        "ack-0cfb65c02ce5-0.b64"
+      ]
+    },
+    "আচ্ছা, আপনার ডেস্কটপের ফাইলগুলো দেখি।": {
+      "text": "আচ্ছা, আপনার ডেস্কটপের ফাইলগুলো দেখি।",
+      "files": [
+        "ack-e6f3df8cd551-0.b64"
+      ]
+    },
+    "ফাইলের ভেতরটা দেখি।": {
+      "text": "ফাইলের ভেতরটা দেখি।",
+      "files": [
+        "ack-134fbf8fbc36-0.b64"
+      ]
+    },
+    "Let me look at that folder.": {
+      "text": "Let me look at that folder.",
+      "files": [
+        "ack-7860d9cf24a7-0.b64"
+      ]
+    },
+    "Let me read that file.": {
+      "text": "Let me read that file.",
+      "files": [
+        "ack-edb2ed785f35-0.b64"
+      ]
+    },
+    "Let me check your Desktop files.": {
+      "text": "Let me check your Desktop files.",
+      "files": [
+        "ack-f55b43a6c587-0.b64"
+      ]
+    },
+    "Let me search inside that file.": {
+      "text": "Let me search inside that file.",
+      "files": [
+        "ack-0214be70fc16-0.b64"
+      ]
+    },
+    "Let me find that file.": {
+      "text": "Let me find that file.",
+      "files": [
+        "ack-5782d7b8fa9e-0.b64"
+      ]
+    },
+    "Let me read that page.": {
+      "text": "Let me read that page.",
+      "files": [
+        "ack-97d5fbf6d462-0.b64"
+      ]
+    },
+    "Let me check your clipboard.": {
+      "text": "Let me check your clipboard.",
+      "files": [
+        "ack-473387e96432-0.b64"
+      ]
+    },
+    "এবার ফোল্ডারটা দেখি।": {
+      "text": "এবার ফোল্ডারটা দেখি।",
+      "files": [
+        "ack-5d37fd5efa46-0.b64"
+      ]
+    },
+    "ফাইলটা পড়ে দেখি।": {
+      "text": "ফাইলটা পড়ে দেখি।",
+      "files": [
+        "ack-54a1ad517053-0.b64"
+      ]
+    },
+    "আচ্ছা, ফাইলগুলো দেখে নিই।": {
+      "text": "আচ্ছা, ফাইলগুলো দেখে নিই।",
+      "files": [
+        "ack-b87601d0d9d8-0.b64"
+      ]
+    },
+    "ফাইলটা খুঁজে দেখি।": {
+      "text": "ফাইলটা খুঁজে দেখি।",
+      "files": [
+        "ack-ab4906cc3bce-0.b64"
+      ]
+    },
+    "ফাইলটা তৈরি করি।": {
+      "text": "ফাইলটা তৈরি করি।",
+      "files": [
+        "ack-71ca9b691ef4-0.b64"
+      ]
+    },
+    "আচ্ছা, ফাইলটা খুলছি।": {
+      "text": "আচ্ছা, ফাইলটা খুলছি।",
+      "files": [
+        "ack-e4adca1008cb.b64"
+      ]
+    },
+    "আচ্ছা, ফোল্ডারটা খুলছি।": {
+      "text": "আচ্ছা, ফোল্ডারটা খুলছি।",
+      "files": [
+        "ack-b1664d05458f.b64"
+      ]
+    },
+    "আচ্ছা, উইন্ডোটা সাজাই।": {
+      "text": "আচ্ছা, উইন্ডোটা সাজাই।",
+      "files": [
+        "ack-2b897313b7ac.b64"
+      ]
+    },
+    "আচ্ছা, অ্যাপটা খুলছি।": {
+      "text": "আচ্ছা, অ্যাপটা খুলছি।",
+      "files": [
+        "ack-74567f465d81.b64"
+      ]
+    },
+    "লেখাটি টাইপ করে দিই।": {
+      "text": "লেখাটি টাইপ করে দিই।",
+      "files": [
+        "ack-a6c3cad7ea8d.b64"
+      ]
+    },
+    "ক্লিপবোর্ডের লেখাটা দেখি।": {
+      "text": "ক্লিপবোর্ডের লেখাটা দেখি।",
+      "files": [
+        "ack-0f62c8ed6008.b64"
+      ]
+    },
+    "ক্লিপবোর্ডে কপি করে দিই।": {
+      "text": "ক্লিপবোর্ডে কপি করে দিই।",
+      "files": [
+        "ack-c8f6121c5adf.b64"
+      ]
+    },
+    "আচ্ছা, ভলিউমটা দেখে নিই।": {
+      "text": "আচ্ছা, ভলিউমটা দেখে নিই।",
+      "files": [
+        "ack-23c9e1f02527.b64"
+      ]
+    },
+    "আচ্ছা, ভলিউম ঠিক করি।": {
+      "text": "আচ্ছা, ভলিউম ঠিক করি।",
+      "files": [
+        "ack-e414b4bf5f1e.b64"
+      ]
+    },
+    "আচ্ছা, ব্রাইটনেস ঠিক করি।": {
+      "text": "আচ্ছা, ব্রাইটনেস ঠিক করি।",
+      "files": [
+        "ack-2d2ca799a576.b64"
+      ]
+    },
+    "আচ্ছা, সেটিংসটা খুলছি।": {
+      "text": "আচ্ছা, সেটিংসটা খুলছি।",
+      "files": [
+        "ack-91369eae60f3.b64"
+      ]
+    },
+    "সিস্টেমের অবস্থা দেখে নিই।": {
+      "text": "সিস্টেমের অবস্থা দেখে নিই।",
+      "files": [
+        "ack-8fe1d287b516.b64"
+      ]
+    },
+    "আচ্ছা, মিডিয়া কন্ট্রোল করি।": {
+      "text": "আচ্ছা, মিডিয়া কন্ট্রোল করি।",
+      "files": [
+        "ack-f53c6bf29b81.b64"
+      ]
+    },
+    "ব্যাকগ্রাউন্ড কাজটি দেখে নিই।": {
+      "text": "ব্যাকগ্রাউন্ড কাজটি দেখে নিই।",
+      "files": [
+        "ack-5f920880914c.b64"
+      ]
+    },
+    "আচ্ছা, উইন্ডোটি আবার ছোট করার চেষ্টা করি।": {
+      "text": "আচ্ছা, উইন্ডোটি আবার ছোট করার চেষ্টা করি।",
+      "files": [
+        "ack-7a7067fb690f.b64"
+      ]
+    },
+    "Let me open that page.": {
+      "text": "Let me open that page.",
+      "files": [
+        "ack-586f2cf34587.b64"
+      ]
+    },
+    "Let me close that tab.": {
+      "text": "Let me close that tab.",
+      "files": [
+        "ack-8dc41548c830.b64"
+      ]
+    },
+    "Opening the file in its app.": {
+      "text": "Opening the file in its app.",
+      "files": [
+        "ack-93fd5bc6d0ff.b64"
+      ]
+    },
+    "Let me open that folder.": {
+      "text": "Let me open that folder.",
+      "files": [
+        "ack-4ef8bde25d0e.b64"
+      ]
+    },
+    "Positioning the selected window.": {
+      "text": "Positioning the selected window.",
+      "files": [
+        "ack-572efc28b118.b64"
+      ]
+    },
+    "Let me open that app.": {
+      "text": "Let me open that app.",
+      "files": [
+        "ack-d89bfa7c7ca0.b64"
+      ]
+    },
+    "Let me type that text.": {
+      "text": "Let me type that text.",
+      "files": [
+        "ack-c40be65c5199.b64"
+      ]
+    },
+    "Let me copy that to your clipboard.": {
+      "text": "Let me copy that to your clipboard.",
+      "files": [
+        "ack-7219521f3a2b.b64"
+      ]
+    },
+    "Let me check the volume.": {
+      "text": "Let me check the volume.",
+      "files": [
+        "ack-6b0c053bc619.b64"
+      ]
+    },
+    "Let me adjust the volume.": {
+      "text": "Let me adjust the volume.",
+      "files": [
+        "ack-47df28fa41e8.b64"
+      ]
+    },
+    "Let me adjust the brightness.": {
+      "text": "Let me adjust the brightness.",
+      "files": [
+        "ack-b9e4fdffceb2.b64"
+      ]
+    },
+    "Let me open Settings.": {
+      "text": "Let me open Settings.",
+      "files": [
+        "ack-ae8da7560e2b.b64"
+      ]
+    },
+    "Let me check system status.": {
+      "text": "Let me check system status.",
+      "files": [
+        "ack-aa184db0b9d3.b64"
+      ]
+    },
+    "Let me control media playback.": {
+      "text": "Let me control media playback.",
+      "files": [
+        "ack-e89470b40982.b64"
+      ]
+    },
+    "Let me handle the background task.": {
+      "text": "Let me handle the background task.",
+      "files": [
+        "ack-95b9adb6c629.b64"
+      ]
+    },
+    "Let me try minimizing the window again.": {
+      "text": "Let me try minimizing the window again.",
+      "files": [
+        "ack-d485e0c4dfcd.b64"
+      ]
+    },
+    "Let me try restoring the window again.": {
+      "text": "Let me try restoring the window again.",
+      "files": [
+        "ack-5a76026f7eca.b64"
+      ]
+    },
+    "Let me try closing the window again.": {
+      "text": "Let me try closing the window again.",
+      "files": [
+        "ack-dc325e8ed328.b64"
+      ]
+    },
+    "Let me try bringing the window forward again.": {
+      "text": "Let me try bringing the window forward again.",
+      "files": [
+        "ack-cd7e55dc15ac.b64"
+      ]
+    },
+    "আচ্ছা, পেজটা খুলছি।": {
+      "text": "নতুন ট্যাবটি খুলে দিচ্ছি।",
+      "files": [
+        "ack-f49b3939b1e1.b64"
+      ]
+    },
+    "আচ্ছা, ট্যাবটা বন্ধ করি।": {
+      "text": "আচ্ছা, ট্যাবটা বন্ধ করে দিচ্ছি।",
+      "files": [
+        "ack-1e3986a95698.b64"
+      ]
+    },
+    "হুম, ফাইলটা পড়ে দেখি।": {
+      "text": "আসুন, ফাইলটা দেখে নিই।",
+      "files": [
+        "ack-b87000bdfaa0.b64"
+      ]
+    },
+    "আচ্ছা, পরের কাজটা করি।": {
+      "text": "চলুন, বিষয়টি দেখে নিচ্ছি।",
+      "files": [
+        "ack-0b356f8aca80.b64"
+      ]
+    },
+    "আচ্ছা, উইন্ডোটি আবার ফিরিয়ে আনি।": {
+      "text": "উইন্ডোটি আগের অবস্থায় ফেরানো যায়নি। আমি আরেকবার চেষ্টা করে দেখছি।",
+      "files": [
+        "ack-d50a87300081.b64"
+      ]
+    },
+    "আচ্ছা, উইন্ডোটি আবার বড় করার চেষ্টা করি।": {
+      "text": "উইন্ডোটি বড় করা সম্ভব হয়নি, দুঃখিত। আমি আরেকবার চেষ্টা করে দেখছি।",
+      "files": [
+        "ack-a6753a50c1b2.b64"
+      ]
+    },
+    "আচ্ছা, উইন্ডোটি আবার বন্ধ করি।": {
+      "text": "উইন্ডোটি বন্ধ করা গেল না, তাই আমি আবারও চেষ্টা করছি।",
+      "files": [
+        "ack-b8e3d841d772.b64"
+      ]
+    },
+    "আচ্ছা, উইন্ডোটি আবার সামনে আনি।": {
+      "text": "উইন্ডোটি ফোকাস করা যায়নি, সেজন্য দুঃখিত। আমি আরেকবার চেষ্টা করে দেখছি।",
+      "files": [
+        "ack-905322c67825.b64"
+      ]
+    },
+    "Let me try maximizing the window again.": {
+      "text": "Let me try maximizing the window again.",
+      "files": [
+        "ack-08ef034927ee.b64"
+      ]
+    },
+    "আচ্ছা, আবার চেষ্টা করি।": {
+      "text": "দুঃখিত, এটা কাজ করেনি, তাই আমি আরেকবার চেষ্টা করছি।",
+      "files": [
+        "ack-8914ef53ffcb.b64"
+      ]
+    }
+  }
+}

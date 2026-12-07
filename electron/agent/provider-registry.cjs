@@ -22,7 +22,6 @@ const adapters = {
     reasoningSummary: model => model.route === 'responses' && /^gpt-/i.test(String(model.id).split('/')[1] ?? '') },
   'opencode-go': { id: 'opencode-go', label: 'OpenCode Go', credentialTier: 'go', baseUrl: 'https://opencode.ai/zen/go/v1', headers: openCodeHeaders,
     reasoningSummary: model => model.route === 'responses' && /^gpt-/i.test(String(model.id).split('/')[1] ?? '') },
-  antigravity: { id: 'antigravity', label: 'Google Antigravity (I/O)', credentialTier: 'antigravity', baseUrl: 'http://127.0.0.1', headers: () => ({ 'Content-Type': 'application/json' }) },
   google: { id: 'google', label: 'Google Gemini', credentialTier: 'google', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', headers: (_route, key) => ({ 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${key}` }) },
   groq: { id: 'groq', label: 'Groq', credentialTier: 'groq', baseUrl: 'https://api.groq.com/openai/v1', headers: (_route, key) => ({ 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${key}` }) },
   cerebras: { id: 'cerebras', label: 'Cerebras', credentialTier: 'cerebras', baseUrl: 'https://api.cerebras.ai/v1', headers: (_route, key) => ({ 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${key}` }) },

@@ -1,0 +1,94 @@
+name: check
+
+# Blocking quality gate. Every push and pull request must pass typecheck,
+# the offline contract suites, and a full production build before shipping.
+# Live (:live), native (:native), and browser suites stay manual/nightly —
+# they need keys, devices, or a display and must never block merges.
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: typecheck + offline tests + build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit -p tsconfig.app.json
+
+      # Offline contract suites only — deterministic, no keys, no network,
+      # no display. Each pins a whole failure class, not a single bug:
+      # - creative_diversity_seed: model-client sampling defaults (0.7 chat / 0.1 review / o1 omit)
+      # - agent_task_presentation: status/stage labels incl. old + new tool names (history compat)
+      # - file_directory_tolerance: input normalization incl. retired tool names
+      # - upgraded_agent_tools: read/edit/shell execution incl. old-name calls
+      # - intent_scope: intent verdicts (answer/research/edit/create), scope
+      #   modifiers, freshness trigger, deny sets, and generation headers
+      # - write_coalescing: deferred disk writes collapse latest-wins, caches
+      #   serve reads, turn finish stays durable
+      # - preview_budgets: preview capture ceilings (per-state, states, task
+      #   total), browser recycle threshold, server ensure fallback
+      # - preview_server_parity: ensure finds live servers, revives dead ones
+      #   with the recorded command, reports unknown-command otherwise
+      # - payload_hygiene: live change events carry metadata only (no file
+      #   bodies), compaction retains a small recent window, stale tool
+      #   observations fold while recent steps stay verbatim
+      # - activity_bounds: per-event activity writes stay O(1) in retained
+      #   history, row identity is preserved, and setTasks no longer re-bounds
+      #   the full task list on every update
+      # - activity_window: long completed turns mount only a bounded window,
+      #   expanding is explicit, and off-screen turns use native containment
+      # - date_format_cache: Intl formatters are built once and reused, and
+      #   session/tool/message timestamps are memoized instead of reformatted
+      #   on every render
+      # - history_list: session rows are projected into stable items, the list
+      #   is memoized outside the root render, and rows past 50 mount on demand
+      # - turn_paging: opening a pruned session loads the newest turn page (not
+      #   the whole history) so switching transfers a bounded payload
+      # - streaming_text: live output styles completed headings/lists/bold/
+      #   inline code from a bounded tail; partial lines stay plain and no
+      #   report reveal animations, filters or syntax highlighting enter the
+      #   stream path
+      # - preview_cache: identical preview requests reuse the captured result
+      #   before spending budget or opening another browser; the cache key
+      #   covers source fingerprint, viewports, full-page, selectors, motion
+      #   and workflow/assertion payloads
+      - name: Offline contract tests
+        run: node --test scripts/check_creative_diversity_seed.cjs scripts/check_agent_task_presentation.cjs scripts/check_file_directory_tolerance.cjs scripts/check_upgraded_agent_tools.cjs scripts/check_intent_scope.cjs scripts/check_write_coalescing.cjs scripts/check_preview_budgets.cjs scripts/check_preview_server_parity.cjs scripts/check_payload_hygiene.cjs scripts/check_activity_bounds.cjs scripts/check_activity_window.cjs scripts/check_date_format_cache.cjs scripts/check_history_list.cjs scripts/check_turn_paging.cjs scripts/check_streaming_text.cjs scripts/check_preview_cache.cjs
+
+      - name: Production build
+        run: npm run build
+
+      # Post-build: the app entry must stay small and heavy libraries must stay
+      # in lazily imported chunks (voice/GenAI, mermaid, PDF, three, cytoscape).
+      - name: Bundle split
+        run: node scripts/check_bundle_split.cjs
+
+# Intentionally NOT gated (pre-existing failures on paths this gate does not
+# touch — fix separately, then promote into the contract step above):
+# - scripts/check_tool_permissions_and_edit_approval.cjs: plan-definitions
+#   assertion calls createTools with the wrong signature (object as `changes`),
+#   so definitions('Plan') never returns planTools. Fails with or without
+#   catalog changes.
+# - scripts/check_agent_foundation.cjs: apply_patch_batch has a handler but no
+#   advertised spec, so tools.call('apply_patch_batch') cannot validate.
+#   Adding a spec would change the advertised catalog — a product decision.

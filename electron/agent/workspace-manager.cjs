@@ -55,21 +55,53 @@ function markerPresent(directory) {
     ? fs.readdirSync(directory).some(name => name.toLowerCase().endsWith('.sln'))
     : fs.existsSync(path.join(directory, marker)));
 }
+function getBroadContainers(targetPath) {
+  const api = process.platform === 'win32' ? path.win32 : path;
+  const home = os.homedir();
+  const driveRoot = targetPath ? api.parse(api.resolve(targetPath)).root : (process.platform === 'win32' ? 'C:\\' : '/');
+  const userContainers = ['Desktop', 'Documents', 'Downloads', 'Videos', 'Music', 'Pictures'].map(name => path.join(home, name));
+  const ancestors = [];
+  let cur = home;
+  while (cur) {
+    ancestors.push(cur);
+    const parent = path.dirname(cur);
+    if (!parent || parent === cur) break;
+    cur = parent;
+  }
+  return [driveRoot, ...ancestors, ...userContainers];
+}
+
+function isBroadContainer(target) {
+  if (!target || typeof target !== 'string') return true;
+  const api = process.platform === 'win32' ? path.win32 : path;
+  let normalized;
+  try {
+    normalized = canonicalTarget(target);
+  } catch {
+    try { normalized = api.resolve(target); } catch { return true; }
+  }
+  const comp = comparison(normalized);
+  const broad = getBroadContainers(normalized);
+  return broad.some(item => comparison(api.resolve(item)) === comp);
+}
+
 function projectRoot(directory) {
   const requested = absolute(directory);
   const start = fs.realpathSync.native(requested);
   if (!fs.statSync(start).isDirectory()) throw new Error('Choose a project folder.');
   if (protectedPath(requested)) throw protectedWorkspaceError('System and credential folders cannot be opened as agent workspaces.', requested);
   if (protectedPath(start)) throw protectedWorkspaceError('System and credential folders cannot be opened as agent workspaces.', start);
+  if (isBroadContainer(requested) || isBroadContainer(start)) {
+    throw new Error('System and broad personal folders (like Desktop or home directory) cannot be opened as agent workspaces. Choose a project folder inside it.');
+  }
   let current = start;
-  const broad = [path.parse(start).root, os.homedir(), ...['Desktop', 'Documents', 'Downloads'].map(name => path.join(os.homedir(), name))];
   while (true) {
-    if (markerPresent(current) && !broad.some(item => comparison(path.resolve(item)) === comparison(current))) return current;
+    if (markerPresent(current) && !isBroadContainer(current)) return current;
     const parent = path.dirname(current);
-    if (parent === current || comparison(current) === comparison(os.homedir())) break;
+    if (parent === current || comparison(current) === comparison(os.homedir()) || isBroadContainer(parent)) break;
     current = parent;
   }
-  if (broad.some(item => comparison(path.resolve(item)) === comparison(start))) throw new Error('Choose a project folder inside this location.');
+  if (isBroadContainer(start)) throw new Error('Choose a project folder inside this location.');
   return start;
 }
 
@@ -83,7 +115,9 @@ function createWorkspaceManager(app) {
   function list(taskId) {
     try {
       const value = JSON.parse(fs.readFileSync(manifestPath(taskId), 'utf8'));
-      const existing = Array.isArray(value) ? value.filter(item => typeof item === 'string' && fs.existsSync(item)) : [];
+      const existing = Array.isArray(value)
+        ? value.filter(item => typeof item === 'string' && fs.existsSync(item) && !protectedPath(item) && !isBroadContainer(item))
+        : [];
       if (existing.length) return existing;
     } catch { }
     return [];
@@ -91,7 +125,8 @@ function createWorkspaceManager(app) {
   function save(taskId, roots) {
     const target = manifestPath(taskId);
     const temporary = `${target}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(roots));
+    const cleanRoots = [...new Set((Array.isArray(roots) ? roots : []).filter(item => typeof item === 'string' && !protectedPath(item) && !isBroadContainer(item)))];
+    fs.writeFileSync(temporary, JSON.stringify(cleanRoots));
     fs.renameSync(temporary, target);
   }
   async function open(taskId, directory, approve) {
@@ -99,16 +134,22 @@ function createWorkspaceManager(app) {
     const real = canonicalTarget(requested);
     if (protectedPath(requested)) throw protectedWorkspaceError('System and credential folders cannot be opened as agent workspaces.', requested);
     if (protectedPath(real)) throw protectedWorkspaceError('System and credential folders cannot be opened as agent workspaces.', real);
+    if (isBroadContainer(requested) || isBroadContainer(real)) {
+      throw new Error('System and broad personal folders (like Desktop or home directory) cannot be opened as agent workspaces. Choose a project folder inside it.');
+    }
     // A project may already be approved through a different spelling or a
     // directory junction. Reuse it by its real target instead of reopening it
     // and rerunning project discovery on every native file permission event.
     for (const existing of list(taskId)) {
       let existingReal;
       try { existingReal = canonicalTarget(existing); } catch { continue; }
-      if (protectedPath(existing) || protectedPath(existingReal)) continue;
+      if (protectedPath(existing) || protectedPath(existingReal) || isBroadContainer(existing) || isBroadContainer(existingReal)) continue;
       if (contains(existingReal, real)) return { root: existing, alreadyOpen: true };
     }
     const root = projectRoot(directory);
+    if (isBroadContainer(root)) {
+      throw new Error('System and broad personal folders (like Desktop or home directory) cannot be opened as agent workspaces. Choose a project folder inside it.');
+    }
     if (!await approve(root)) return { root, declined: true };
     save(taskId, [...list(taskId), root]);
     return { root, alreadyOpen: false };
@@ -118,50 +159,55 @@ function createWorkspaceManager(app) {
     const real = canonicalTarget(requested);
     if (protectedPath(requested)) throw protectedWorkspaceError('System and credential folders are unavailable to the agent.', requested);
     if (protectedPath(real)) throw protectedWorkspaceError('System and credential folders are unavailable to the agent.', real);
-    // The selected workspace root is stored canonically. Check the target's
-    // canonical location against that root; requiring the original spelling
-    // to also be beneath it incorrectly rejects safe aliases/junction paths.
-    // A symlink that escapes the selected project still fails this real-path
-    // containment check.
-    if (!list(taskId).some(root => {
+    const openRoots = list(taskId);
+    if (openRoots.some(root => {
       try {
         const realRoot = canonicalTarget(root);
-        return !protectedPath(root) && !protectedPath(realRoot) && contains(realRoot, real);
+        return !protectedPath(root) && !protectedPath(realRoot) && !isBroadContainer(root) && !isBroadContainer(realRoot) && contains(realRoot, real);
       } catch { return false; }
     })) {
-      // Auto-open if inside safe developer locations: cwd or Desktop/Documents/Downloads
+      return requested;
+    }
+    // Only auto-open if the task has NO open workspaces yet
+    if (openRoots.length === 0) {
       const home = os.homedir();
       const safeContainers = [
-        process.cwd(),
         path.join(home, 'Desktop'),
         path.join(home, 'Documents'),
         path.join(home, 'Downloads')
       ];
-      const isInsideSafe = safeContainers.some(container => {
+      let matchedContainer = null;
+      for (const container of safeContainers) {
         try {
           const realContainer = canonicalTarget(container);
-          return contains(realContainer, real);
-        } catch { return false; }
-      });
-      if (isInsideSafe && !protectedPath(real)) {
-        let candidateDir = real;
-        while (candidateDir && !fs.existsSync(candidateDir)) {
-          const parent = path.dirname(candidateDir);
-          if (parent === candidateDir) break;
-          candidateDir = parent;
-        }
-        let autoRoot = null;
-        try { autoRoot = projectRoot(candidateDir); } catch {
-          try { autoRoot = fs.statSync(candidateDir).isDirectory() ? candidateDir : path.dirname(candidateDir); } catch {}
-        }
-        if (autoRoot && !protectedPath(autoRoot)) {
-          save(taskId, [...list(taskId), autoRoot]);
-          return requested;
+          if (contains(realContainer, real)) {
+            matchedContainer = realContainer;
+            break;
+          }
+        } catch { }
+      }
+      if (matchedContainer && !protectedPath(real) && !isBroadContainer(real)) {
+        const api = process.platform === 'win32' ? path.win32 : path;
+        const relative = api.relative(comparison(matchedContainer), comparison(real));
+        const segments = relative.split(/[\\/]+/).filter(Boolean);
+        if (segments.length >= 1) {
+          const firstDir = api.join(matchedContainer, segments[0]);
+          const isDirectFile = segments.length === 1 && (fs.existsSync(real) ? !fs.statSync(real).isDirectory() : path.extname(real) !== '');
+          if (isDirectFile) {
+            throw new Error('Path is outside this task’s open workspaces. Files cannot be written directly to the root Desktop or personal folder; create and open a project subfolder instead.');
+          }
+          const isOrvixRepo = comparison(canonicalTarget(firstDir)) === comparison(canonicalTarget(process.cwd()));
+          if (!isOrvixRepo && !protectedPath(firstDir) && !isBroadContainer(firstDir)) {
+            if (!fs.existsSync(firstDir)) {
+              try { fs.mkdirSync(firstDir, { recursive: true }); } catch {}
+            }
+            save(taskId, [firstDir]);
+            return requested;
+          }
         }
       }
-      throw new Error('Path is outside this task’s open workspaces. Call open_workspace for its project folder first.');
     }
-    return requested;
+    throw new Error('Path is outside this task’s open workspaces. Call open_workspace for its project folder first.');
   }
   function discovery(value) {
     const requested = absolute(value);
@@ -174,4 +220,12 @@ function createWorkspaceManager(app) {
   return { list, open, assert, discovery, forget };
 }
 
-module.exports = { createWorkspaceManager, canonicalTarget, protectedPath, protectedComponent };
+module.exports = {
+  createWorkspaceManager,
+  canonicalTarget,
+  protectedPath,
+  protectedComponent,
+  isBroadContainer,
+  markerPresent,
+  projectRoot
+};

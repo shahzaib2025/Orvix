@@ -6,6 +6,18 @@
     "file": "diagrams/SKILL.md"
   },
   {
+    "id": "publication_designer",
+    "name": "Publication & document designer",
+    "description": "Design and verify paginated A4 HTML publications, executive PDF reports, printable briefs, and multi-page documents with vertical sheet budgeting, bottom-pinned footers, zero white-space voids, and visual rasterized QA.",
+    "file": "publication_designer/SKILL.md"
+  },
+  {
+    "id": "svg_authoring",
+    "name": "SVG authoring and motion",
+    "description": "Plan, construct, adapt and animate inline SVG illustrations, icons, logos, diagrams and scenes; covers scene structure, transform ownership, responsive crop, motion and rendered verification.",
+    "file": "svg_authoring/SKILL.md"
+  },
+  {
     "id": "bug_repair",
     "name": "Bug repair",
     "description": "Reproduce reported defects, trace their root cause across boundaries, preserve contracts, make focused repairs, and verify the original behavior with truthful evidence.",
@@ -24,10 +36,17 @@
     "file": "visual_composition/SKILL.md"
   },
   {
+    "id": "design_language",
+    "name": "Design language and anti-slop direction",
+    "description": "Visual art direction vocabulary, composable aesthetic axes (Hallmark, Impeccable, Orvix Default), and strict anti-slop prohibitions for non-generic frontend design.",
+    "forDesignProfile": "max",
+    "file": "design_language/SKILL.md"
+  },
+  {
     "id": "website_layout_options",
     "name": "Website layout options",
-    "description": "Two credible spatial concepts and a detailed selected layout blueprint for open new websites or requested planning only; no website construction in options-only tasks.",
-    "websiteGuidance": true,
+    "description": "Two credible, structurally different website concepts and a concrete layout blueprint for the selected concept. Website MAX only; never for app/system builds. No website construction in options-only tasks.",
+    "forDesignProfile": "max",
     "file": "website_layout_options/SKILL.md"
   },
   {
@@ -62,15 +81,15 @@
   },
   {
     "id": "website_design",
-    "name": "Website design — Default",
-    "description": "Default website design: an original, complete section with professional execution and creative autonomy.",
+    "name": "Design — Default",
+    "description": "Default general build: direct, clean execution for whatever was asked — websites, sections, app screens, scripts and tools — with high-end execution for UI work.",
     "designProfile": "normal",
     "file": "website_design/SKILL.md"
   },
   {
     "id": "website_design_medium",
-    "name": "Website design — Medium",
-    "description": "Medium website design: a premium original section, developed efficiently with stronger creative ambition.",
+    "name": "Design — Medium",
+    "description": "Medium general design: premium efficient execution with frontend-design craft; builds websites, sections, apps, scripts and tools as asked.",
     "designProfile": "medium",
     "file": "website_design_medium/SKILL.md"
   },
@@ -129,6 +148,20 @@
     "description": "On-demand sourcing, provenance, inspection, validation, import and measured optimization of external 3D assets; read only when a task involves model or texture assets, never a scene template.",
     "forDesignProfile": "max",
     "file": "gltf_assets/SKILL.md"
+  },
+  {
+    "id": "app_design_max",
+    "name": "App/system design — MAX",
+    "description": "MAX app/system UI design: dense functional dashboards, spreadsheets, data grids, charts, admin and CRUD tools with premium craft and truthful interaction. App profile only; never for marketing websites.",
+    "designProfile": "app",
+    "file": "app_design_max/SKILL.md"
+  },
+  {
+    "id": "website_full_architecture",
+    "name": "Website full-site architecture & master blueprint",
+    "description": "Master architectural blueprint for brand-new websites: content-purpose planning, narrative progression, global navigation and footer contracts, with MAX depth when selected.",
+    "forDesignProfile": "max",
+    "file": "website_full_architecture/SKILL.md"
   },
   {
     "id": "website_motion_max",

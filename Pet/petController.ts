@@ -111,6 +111,9 @@ export class PetController {
   private angryTimer: ReturnType<typeof setTimeout> | null = null;
   private onStateChange: ((state: PetState) => void) | null = null;
   private tickId: ReturnType<typeof setInterval> | null = null;
+  private tickRafId: number | null = null;
+  private isAgentRunning = false;
+  private readonly TICK_INTERVAL_MS = 50; // ~20 FPS throttled loop: minimizes GPU/CPU Win32 compositing
   private speed = 1.6;
   private currentSpeed = 0;
   private walkPhase = 0;
@@ -163,18 +166,21 @@ export class PetController {
   // Notify user activity (typing, mouse moving, clicks)
   notifyUserActivity() {
     const wasInactive = this.isUserInactive;
+    const wasSleeping = this.behavior === "sleeping" || this.state.pose === "sleep";
     this.lastActivityTime = Date.now();
     this.isUserInactive = false;
 
-    if (wasInactive) {
+    if (wasInactive || wasSleeping) {
       // User returned! Lower gun and stand at ease
       if (this.state.accessory === "gun") {
         this.state.accessory = "none";
-        this.state.label = "User detected! 👋";
-        this.setBehavior("idle");
-        this.scheduleBehavior(2500);
-        this.emit();
       }
+      this.state.label = this.isAgentRunning ? "Watching agent work ⚡" : "User detected! 👋";
+      this.setBehavior("idle");
+      if (!this.isAgentRunning) {
+        this.scheduleBehavior(2500);
+      }
+      this.emit();
     }
   }
 
@@ -208,6 +214,43 @@ export class PetController {
   setAccessory(acc: PetAccessory) {
     this.state.accessory = acc;
     this.emit();
+  }
+
+  setAgentRunning(running: boolean) {
+    if (this.isAgentRunning === running) return;
+    this.isAgentRunning = running;
+
+    if (running) {
+      // Agent is actively working: freeze all movement and stop tick loop immediately.
+      this.stopTickLoop();
+      if (this.behaviorTimer) clearTimeout(this.behaviorTimer);
+      this.behaviorTimer = null;
+      if (this.walkFrameTimer) clearInterval(this.walkFrameTimer);
+      this.walkFrameTimer = null;
+
+      this.currentSpeed = 0;
+      this.behavior = "guarding";
+      this.state.pose = "idle";
+      this.state.resting = true;
+      this.state.mood = "working";
+      this.state.accessory = "none";
+      const workingLabels = [
+        "Watching agent work ⚡",
+        "Analyzing workspace 🔍",
+        "Guarding while agent codes 🛡️",
+        "Observing edits ✨",
+        "Agent running 🚀",
+      ];
+      this.state.label = workingLabels[Math.floor(Math.random() * workingLabels.length)];
+      this.emit();
+    } else {
+      // Agent has finished work: cheer and resume normal state
+      this.state.mood = "done";
+      this.state.label = "Task completed! 🎉";
+      this.state.resting = false;
+      this.emit();
+      this.scheduleBehavior(3000);
+    }
   }
 
   setLocked(locked: boolean) {
@@ -473,7 +516,7 @@ export class PetController {
 
   private scheduleBehavior(delay?: number) {
     if (this.behaviorTimer) clearTimeout(this.behaviorTimer);
-    if (this.isRecoveringFromBounds || this.isLocked || this.isPaused || this.isDragging) return;
+    if (this.isRecoveringFromBounds || this.isLocked || this.isPaused || this.isDragging || this.isAgentRunning) return;
     const requestedDelay = delay ?? (3500 + Math.random() * 7000);
     const scheduledAt = Date.now();
     const runWhenDue = () => {
@@ -492,7 +535,7 @@ export class PetController {
   }
 
   private chooseBehavior() {
-    if (this.isLocked || this.isPaused || this.isDragging) return;
+    if (this.isLocked || this.isPaused || this.isDragging || this.isAgentRunning) return;
     // Don't override active moods
     if (
       this.state.mood === "working" ||
@@ -506,9 +549,20 @@ export class PetController {
     }
 
     // 1. Check if user is inactive (AFK for > 8.5 seconds): Armed Sentinel Sentry Mode!
-    const isAfk = Date.now() - this.lastActivityTime >= USER_INACTIVITY_DELAY_MS;
+    const inactiveMs = Date.now() - this.lastActivityTime;
+    const isAfk = inactiveMs >= USER_INACTIVITY_DELAY_MS;
     if (isAfk) {
       this.isUserInactive = true;
+
+      // After prolonged inactivity (>60s), transition to energy-saving sleep with 0% CPU
+      if (inactiveMs >= 60000 && !this.isRecoveringFromBounds && !this.isDragging) {
+        if (this.state.accessory === "gun") this.state.accessory = "none";
+        this.setBehavior("sleeping");
+        this.state.label = "Resting... Zzz";
+        this.emit();
+        return;
+      }
+
       this.state.accessory = "gun";
 
       // Keep the armed guard behavior grounded: patrol by walking to a new spot.
@@ -588,6 +642,7 @@ export class PetController {
   }
 
   private walkToRandom() {
+    if (this.isAgentRunning) return;
     const margin = 20;
     const maxX = Math.max(margin, this.screen.width - 185);
     const maxY = Math.max(margin, this.screen.height - 205);
@@ -650,6 +705,7 @@ export class PetController {
     if (
       !this.isUserInactive &&
       !this.isRecoveringFromBounds &&
+      !this.isAgentRunning &&
       Date.now() - this.lastActivityTime >= USER_INACTIVITY_DELAY_MS
     ) {
       this.isUserInactive = true;
@@ -708,15 +764,62 @@ export class PetController {
     this.onStateChange?.({ ...this.state });
   }
 
+  private visibilityListenerAttached = false;
+  private ensureVisibilityListener() {
+    if (this.visibilityListenerAttached) return;
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && (this.behavior === "walking" || this.behavior === "following" || this.isRecoveringFromBounds)) {
+          this.startTickLoop();
+        }
+      });
+      this.visibilityListenerAttached = true;
+    }
+  }
+
   private startTickLoop() {
-    if (this.tickId) return;
+    if (this.tickRafId !== null || this.tickId !== null) return;
+    if (this.isAgentRunning || this.isPaused || this.isLocked) return;
+    this.ensureVisibilityListener();
     this.lastTick = Date.now();
-    this.tickId = setInterval(() => this.tick(), 40);
+
+    if (typeof requestAnimationFrame === "function") {
+      const loop = () => {
+        if (this.tickRafId === null) return;
+        if (typeof document !== "undefined" && document.hidden) {
+          this.stopTickLoop();
+          return;
+        }
+        if (this.behavior !== "walking" && this.behavior !== "following" && !this.isRecoveringFromBounds) {
+          this.stopTickLoop();
+          return;
+        }
+        const now = Date.now();
+        if (now - this.lastTick >= this.TICK_INTERVAL_MS) {
+          this.tick();
+          this.lastTick = now;
+        }
+        if (this.tickRafId !== null) {
+          this.tickRafId = requestAnimationFrame(loop);
+        }
+      };
+      this.tickRafId = requestAnimationFrame(loop);
+    } else {
+      this.tickId = setInterval(() => this.tick(), this.TICK_INTERVAL_MS);
+    }
   }
 
   private stopTickLoop() {
-    if (this.tickId) clearInterval(this.tickId);
-    this.tickId = null;
+    if (this.tickRafId !== null) {
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(this.tickRafId);
+      }
+      this.tickRafId = null;
+    }
+    if (this.tickId !== null) {
+      clearInterval(this.tickId);
+      this.tickId = null;
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, SlidersHorizontal } from 'lucide-react';
+import { Activity, ArrowDown, ArrowUp, Info, RefreshCw, SlidersHorizontal, Wrench } from 'lucide-react';
 import type { AgentScorecard } from '../desktop';
 import './agent-execution.css';
 
@@ -45,17 +45,30 @@ function readPreferences(): ScorecardPreferences {
 }
 
 const rate = (value: number | null) => value === null ? 'Not measured' : `${Math.round(value * 100)}%`;
+const pct = (value: number | null) => value === null ? null : Math.max(0, Math.min(100, Math.round(value * 100)));
 const duration = (value: number | null) => value === null ? 'Unknown' : value >= 60000 ? `${(value / 60000).toFixed(1)} min` : `${(value / 1000).toFixed(1)} s`;
 
 export default function AgentScorecardPanel({ active }: { active: boolean }) {
   const [score, setScore] = useState<AgentScorecard | null>(null);
   const [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const [preferences, setPreferences] = useState<ScorecardPreferences>(readPreferences);
 
   useEffect(() => {
     try { localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences)); } catch { /* Keep the current choices for this app session. */ }
   }, [preferences]);
+
+  const loadScorecard = async (manual = false) => {
+    if (manual) setRefreshing(true);
+    try {
+      const result = await window.orvixDesktop?.getAgentScorecard?.();
+      if (result) { setScore(result); setError(''); }
+    } catch (cause) { setError(String(cause)); }
+    finally {
+      if (manual) window.setTimeout(() => setRefreshing(false), 350);
+    }
+  };
 
   useEffect(() => {
     if (!active) return;
@@ -117,12 +130,31 @@ export default function AgentScorecardPanel({ active }: { active: boolean }) {
     }
   };
 
+  const totalResolved = score ? score.verified + score.partial + score.failed + score.cancelled + score.interrupted : 0;
+
   return <section className="agent-scorecard" aria-label="Coding run scorecard" onKeyDown={event => {
     if (event.key === 'Escape' && customizing && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setCustomizing(false); }
   }}>
         <header className="agent-scorecard-header">
-          <div className="agent-scorecard-title"><span className="agent-scorecard-mark" aria-hidden="true">↗</span><div><span className="agent-scorecard-eyebrow">RUN INSIGHTS</span><h2>Coding run scorecard</h2></div></div>
-          <button type="button" className="agent-scorecard-customize-button" aria-label="Customize scorecard pills" title="Customize scorecard pills" aria-expanded={customizing} aria-controls="agent-scorecard-customizer" onClick={() => setCustomizing(value => !value)}><SlidersHorizontal size={14} /><span>Customize</span></button>
+          <div className="agent-scorecard-title">
+            <span className="agent-scorecard-mark" aria-hidden="true"><Activity size={17} strokeWidth={2} /></span>
+            <div>
+              <span className="agent-scorecard-eyebrow"><i className="agent-scorecard-eyebrow-dot" />RUN INSIGHTS</span>
+              <h2>Coding run scorecard</h2>
+            </div>
+          </div>
+          <div className="agent-scorecard-header-actions">
+            <button
+              type="button"
+              className={`agent-scorecard-refresh-button${refreshing ? ' is-spinning' : ''}`}
+              aria-label="Refresh run insights"
+              title="Refresh run insights"
+              onClick={() => void loadScorecard(true)}
+            >
+              <RefreshCw size={13} />
+            </button>
+            <button type="button" className="agent-scorecard-customize-button" aria-label="Customize scorecard pills" title="Customize scorecard pills" aria-expanded={customizing} aria-controls="agent-scorecard-customizer" onClick={() => setCustomizing(value => !value)}><SlidersHorizontal size={14} /><span>Customize</span></button>
+          </div>
         </header>
         {customizing && <section className="agent-scorecard-customizer" id="agent-scorecard-customizer" aria-label="Customize scorecard pills">
           <div className="agent-scorecard-customizer-heading"><div><strong>Choose what appears</strong><span>Show, hide, or reorder your pills and metrics.</span></div><button type="button" aria-label="Reset scorecard layout" title="Reset to default" onClick={() => setPreferences(DEFAULT_PREFERENCES)}>Reset</button></div>
@@ -138,20 +170,43 @@ export default function AgentScorecardPanel({ active }: { active: boolean }) {
             <div className="agent-scorecard-outcomes">
               {preferences.outcomeOrder.filter(id => preferences.visibleOutcomes.includes(id)).map(id => <span key={id} className={id === 'verified' ? 'is-verified' : id === 'partial' ? 'is-partial' : id === 'failed' ? 'is-failed' : ''}>{outcomeValue(id)}</span>)}
             </div>
+            {totalResolved > 0 && <div className="agent-scorecard-outcome-bar" aria-hidden="true">
+              {score.verified > 0 && <span className="is-verified" style={{ width: `${(score.verified / totalResolved) * 100}%` }} />}
+              {score.partial > 0 && <span className="is-partial" style={{ width: `${(score.partial / totalResolved) * 100}%` }} />}
+              {score.failed > 0 && <span className="is-failed" style={{ width: `${(score.failed / totalResolved) * 100}%` }} />}
+              {score.cancelled + score.interrupted > 0 && <span className="is-muted" style={{ width: `${((score.cancelled + score.interrupted) / totalResolved) * 100}%` }} />}
+            </div>}
           </div> : <p className="agent-scorecard-empty">No outcome pills selected. Choose Customize to add some.</p>}
           {preferences.visibleMetrics.length > 0 && <dl className="agent-scorecard-metrics">
             {preferences.metricOrder.filter(id => preferences.visibleMetrics.includes(id) && id !== 'toolWaitTimes').map(id => {
-              if (id === 'firstAttempt') return <div className="is-primary" key={id}><dt>First attempt verified</dt><dd>{rate(score.firstAttempt.rate)}<small>{score.firstAttempt.passed}/{score.firstAttempt.total} eligible requests</small></dd></div>;
-              if (id === 'repeatConsistency') return <div key={id}><dt>Repeat consistency</dt><dd>{rate(score.repeatConsistency.rate)}<small>{score.repeatConsistency.passedGroups}/{score.repeatConsistency.groups} comparable groups</small></dd></div>;
-              if (id === 'recovery') return <div key={id}><dt>Resumed runs verified</dt><dd>{rate(score.recovery.rate)}<small>{score.recovery.passed}/{score.recovery.total} resumed attempts</small></dd></div>;
-              if (id === 'regressions') return <div key={id}><dt>Observed regressions</dt><dd>{rate(score.regressions.rate)}<small>{score.regressions.failed}/{score.regressions.compared} previously passing commands</small></dd></div>;
+              if (id === 'firstAttempt') {
+                const p = pct(score.firstAttempt.rate);
+                return <div className="is-primary" key={id}><dt>First attempt verified</dt><dd>{rate(score.firstAttempt.rate)}{p !== null && <span className="agent-scorecard-meter" aria-hidden="true"><i style={{ width: `${p}%` }} /></span>}<small>{score.firstAttempt.passed}/{score.firstAttempt.total} eligible requests</small></dd></div>;
+              }
+              if (id === 'repeatConsistency') {
+                const p = pct(score.repeatConsistency.rate);
+                return <div key={id}><dt>Repeat consistency</dt><dd>{rate(score.repeatConsistency.rate)}{p !== null && <span className="agent-scorecard-meter" aria-hidden="true"><i style={{ width: `${p}%` }} /></span>}<small>{score.repeatConsistency.passedGroups}/{score.repeatConsistency.groups} comparable groups</small></dd></div>;
+              }
+              if (id === 'recovery') {
+                const p = pct(score.recovery.rate);
+                return <div key={id}><dt>Resumed runs verified</dt><dd>{rate(score.recovery.rate)}{p !== null && <span className="agent-scorecard-meter" aria-hidden="true"><i style={{ width: `${p}%` }} /></span>}<small>{score.recovery.passed}/{score.recovery.total} resumed attempts</small></dd></div>;
+              }
+              if (id === 'regressions') {
+                const p = pct(score.regressions.rate);
+                return <div key={id}><dt>Observed regressions</dt><dd>{rate(score.regressions.rate)}{p !== null && <span className="agent-scorecard-meter is-warn" aria-hidden="true"><i style={{ width: `${p}%` }} /></span>}<small>{score.regressions.failed}/{score.regressions.compared} previously passing commands</small></dd></div>;
+              }
               if (id === 'unsupportedClaims') return <div key={id}><dt>Unsupported claim warnings</dt><dd>{score.unsupportedClaimsBlocked}<small>Blocked before completion</small></dd></div>;
               if (id === 'falseCompletion') return <div key={id}><dt>False completion rate</dt><dd>Not measured<small>Requires independent outcome grading</small></dd></div>;
               return null;
             })}
           </dl>}
-          {preferences.visibleMetrics.includes('toolWaitTimes') && <details className="agent-scorecard-tools"><summary><span>Tool wait times</span><small>{score.tools.length} tools observed</small></summary>{score.tools.length ? <div className="agent-scorecard-table-wrap"><table><thead><tr><th scope="col">Tool</th><th scope="col">Calls</th><th scope="col">Average</th><th scope="col">Longest</th><th scope="col">Failed / interrupted</th></tr></thead><tbody>{score.tools.map(tool => <tr key={tool.name}><td>{tool.name}</td><td>{tool.count}</td><td>{duration(tool.averageMs)}</td><td>{duration(tool.measured ? tool.maxMs : null)}</td><td><span className={tool.failed || tool.interrupted ? 'has-issues' : ''}>{tool.failed} / {tool.interrupted}</span></td></tr>)}</tbody></table></div> : <p className="agent-scorecard-empty">No tool timings recorded yet.</p>}</details>}
-          <details className="agent-scorecard-note-toggle"><summary>About these numbers</summary><p className="agent-scorecard-note">{score.note}</p></details>
+          {preferences.visibleMetrics.includes('toolWaitTimes') && <details className="agent-scorecard-tools"><summary><span className="agent-scorecard-tools-title"><Wrench size={13} aria-hidden="true" />Tool wait times</span><small>{score.tools.length} tools observed</small></summary>{score.tools.length ? <div className="agent-scorecard-table-wrap"><table><thead><tr><th scope="col">Tool</th><th scope="col">Calls</th><th scope="col">Average</th><th scope="col">Longest</th><th scope="col">Failed / interrupted</th><th scope="col">Reliability</th></tr></thead><tbody>{score.tools.map(tool => {
+            const failRate = tool.count > 0 ? (tool.failed + tool.interrupted) / tool.count : 0;
+            const reliability = Math.max(0, Math.min(100, Math.round((1 - failRate) * 100)));
+            const barColor = reliability >= 95 ? '#6ee7b7' : reliability >= 75 ? '#fbbf24' : '#f87171';
+            return <tr key={tool.name}><td>{tool.name}</td><td>{tool.count}</td><td>{duration(tool.averageMs)}</td><td>{duration(tool.measured ? tool.maxMs : null)}</td><td><span className={tool.failed || tool.interrupted ? 'has-issues' : ''}>{tool.failed} / {tool.interrupted}</span></td><td><span className="agent-scorecard-rel"><span className="agent-scorecard-rel-track" aria-hidden="true"><i style={{ width: `${reliability}%`, background: barColor }} /></span><span style={{ color: barColor }}>{reliability}%</span></span></td></tr>;
+          })}</tbody></table></div> : <p className="agent-scorecard-empty">No tool timings recorded yet.</p>}</details>}
+          <details className="agent-scorecard-note-toggle"><summary><Info size={13} aria-hidden="true" />About these numbers</summary><p className="agent-scorecard-note">{score.note}</p></details>
         </>}
   </section>;
 }

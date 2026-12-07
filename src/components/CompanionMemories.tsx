@@ -27,7 +27,7 @@ export default function CompanionMemories({ projects }: { projects: { id: string
     finally { setBusy(false); }
   };
   const localDate = (time: number | null) => time === null ? '' : new Date(time - new Date(time).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  return <section className="companion-memories" aria-labelledby="memory-heading">
+  return <section id="settings-memories" className="companion-memories" aria-labelledby="memory-heading">
     <div className="memory-heading"><div><h2 id="memory-heading">Memories</h2><p>Confirmed notes that Orvix can recall in Fast and Thinking.</p></div>
       <label className="memory-enabled"><input type="checkbox" checked={snapshot.enabled} disabled={!bridge || busy || !!snapshot.error} onChange={event => {
         const enabled = event.target.checked;

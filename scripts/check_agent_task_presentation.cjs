@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const bundled = require('esbuild').buildSync({ entryPoints: [path.join(__dirname, '../src/components/agentTaskPresentation.ts')], bundle: true, write: false, platform: 'node', format: 'cjs' });
 const moduleFixture = { exports: {} };
 vm.runInNewContext(bundled.outputFiles[0].text, { module: moduleFixture, exports: moduleFixture.exports });
-const { taskProgress, completionEvidence, elapsedTime, isPreviewFile } = moduleFixture.exports;
+const { taskProgress, completionEvidence, completionCardVisible, completionDetailsAvailable, elapsedTime, isPreviewFile } = moduleFixture.exports;
 const pending = { status: 'pending', createdAt: 1000 };
 const tool = (name, input = '{}', status = 'running') => ({ kind: 'tool', name, input, detail: 'fixture.ts', id: name, startedAt: 1000, status });
 const check = (overrides = {}) => ({ phase: 'build', label: 'Build', status: 'passed', command: 'npm run build', output: '', directory: 'fixture', durationMs: 1, ...overrides });
@@ -19,6 +19,9 @@ test('status follows current activity, with explicit question and permission pri
   assert.equal(taskProgress(editing).stage, 'editing');
   assert.equal(taskProgress(editing, 'question').label, 'Waiting for your answer');
   assert.equal(taskProgress(editing, 'permission').label, 'Waiting for permission');
+  const waitingWorkspace = { ...pending, runState: { phase: 'waiting for workspace' } };
+  assert.equal(taskProgress(waitingWorkspace).stage, 'waiting');
+  assert.equal(taskProgress(waitingWorkspace).label, 'Waiting for workspace');
   assert.equal(taskProgress(editing).stage, 'editing');
   assert.equal(taskProgress({ ...editing, status: 'done' }).stage, 'finished');
   assert.equal(taskProgress({ ...pending, activity: [tool('write_file', '{}', 'completed')] }).stage, 'thinking');
@@ -32,12 +35,16 @@ test('commands only claim checking when their observed command is a check', () =
   assert.equal(taskProgress({ ...pending, runState: { phase: 'connecting' } }).label, 'Connecting');
   assert.equal(taskProgress({ ...pending, runState: { phase: 'verification' } }).stage, 'checking');
   assert.equal(taskProgress({ ...pending, runState: { phase: 'write_file' } }).stage, 'editing');
+  assert.equal(taskProgress({ ...pending, runState: { phase: 'stalled' } }).stage, 'attention');
+  assert.match(taskProgress({ ...pending, runState: { phase: 'stalled' } }).label, /No progress detected/);
+  assert.match(taskProgress({ ...pending, runState: { phase: 'recovering' } }).label, /Recovering the run/);
 });
 test('missing evidence never claims that the job was verified', () => {
   assert.equal(completionEvidence(turn(null, [change])).tone, 'attention');
   assert.equal(completionEvidence(turn({ status: 'passed', checks: [] })).tone, 'attention');
   assert.equal(completionEvidence({ status: 'done', createdAt: 0 }).title, 'Reply ready');
   assert.equal(completionEvidence({ status: 'done', createdAt: 0 }).files.length, 0);
+  assert.equal(completionEvidence({ status: 'done', createdAt: 0, runState: { stalled: true } }).title, 'Run stopped - no progress');
 });
 test('reproduction and superseded results do not count as final failures', () => {
   const result = completionEvidence(turn({ status: 'passed', checks: [check(), check({ phase: 'reproduce', status: 'failed' }), check({ superseded: true, status: 'failed' })] }, [change]));
@@ -72,6 +79,23 @@ test('interrupted turns show live per-turn edits and creations when the final re
   assert.equal(result.title, 'Run needs attention'); assert.equal(result.changesRecorded, true);
   assert.deepEqual(result.files.map(file => file.path), [edited.path, created.path]);
   assert.equal(result.added, 5); assert.equal(result.deleted, 1);
+});
+test('completion summary only appears when a turn has files or real check evidence', () => {
+  const greeting = { status: 'done', createdAt: 1000, completedAt: 3000,
+    turnReport: { changes: [], verification: { status: 'not_needed', checks: [] }, comparisonsLimited: false, recordedAt: 3000 } };
+  assert.equal(completionCardVisible(greeting), false, 'a greeting shows no completion card');
+  assert.equal(completionDetailsAvailable(greeting), false, 'a greeting shows no empty details disclosure');
+  assert.equal(completionCardVisible({ status: 'error', createdAt: 0 }), false, 'a stopped run with no evidence adds no empty card');
+  assert.equal(completionCardVisible({ status: 'done', createdAt: 0 }), false, 'a plain reply adds no completion card');
+  const edited = turn({ status: 'not_needed', checks: [] }, [change]);
+  assert.equal(completionCardVisible(edited), true, 'an edited file shows the card');
+  assert.equal(completionDetailsAvailable(edited), true, 'an edited file exposes its details');
+  const checked = turn({ status: 'passed', checks: [check()] });
+  assert.equal(completionCardVisible(checked), true, 'real checks show the card');
+  assert.equal(completionDetailsAvailable(checked), true, 'real checks expose their details');
+  const failed = turn({ status: 'failed', checks: [] });
+  assert.equal(completionCardVisible(failed), true, 'a failed verification shows the card');
+  assert.equal(completionDetailsAvailable(failed), true, 'a failed verification exposes its reason');
 });
 test('time formatting and preview selection handle long jobs and source files', () => {
   assert.equal(elapsedTime(-1000), '0s'); assert.equal(elapsedTime(65000), '1m 5s'); assert.equal(elapsedTime(3600000), '1h 0m');

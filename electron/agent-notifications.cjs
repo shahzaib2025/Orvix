@@ -8,6 +8,7 @@ const COPY = Object.freeze({
   stopped: { title: 'Agent task stopped', body: 'Open Orvix to review its status.' },
   question: { title: 'Your Agent is waiting for an answer', body: 'A task is paused until you reply. Open Orvix to continue.' },
   permission: { title: 'Your Agent needs approval', body: 'A task is waiting for your approval. Open Orvix to review it.' },
+  background_command: { title: 'Background command finished', body: 'The same task will continue automatically. Open Orvix to review the result.' },
 });
 
 function nonEmpty(value) { return typeof value === 'string' && value.length > 0 && value.length <= 200; }
@@ -28,13 +29,17 @@ function classifyAgentEvent(event) {
   if (event.type === 'approval' && event.phase !== 'remove' && nonEmpty(event.approvalId)) {
     return { kind: 'permission', taskId: event.taskId, requestId: event.requestId, approvalId: event.approvalId };
   }
+  if (event.type === 'background_command' && event.phase === 'completed' && nonEmpty(event.commandId)) {
+    return { kind: 'background_command', taskId: event.taskId, requestId: event.requestId, commandId: event.commandId };
+  }
   return null;
 }
 
 function stableNotificationId(event) {
   const key = event.kind === 'question' ? `question:${event.taskId}:${event.requestId}:${event.questionId}`
     : event.kind === 'permission' ? `permission:${event.taskId}:${event.requestId}:${event.approvalId}`
-      : `terminal:${event.taskId}:${event.requestId}`;
+      : event.kind === 'background_command' ? `background-command:${event.taskId}:${event.requestId}:${event.commandId}`
+        : `terminal:${event.taskId}:${event.requestId}`;
   return `agent-${crypto.createHash('sha256').update(key).digest('hex').slice(0, 32)}`;
 }
 

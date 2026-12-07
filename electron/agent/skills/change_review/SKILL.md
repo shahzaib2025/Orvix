@@ -1,5 +1,5 @@
 ---
-name: change-review
+name: change_review
 description: Review actual source changes against the user's request before handing off meaningful code edits; catch likely regressions without adding a separate reviewer stage.
 ---
 

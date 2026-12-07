@@ -5,22 +5,18 @@ const os = require('node:os');
 const path = require('node:path');
 const { createEvidenceStore } = require('../electron/agent/evidence-store.cjs');
 const { createExecutionMapStore } = require('../electron/agent/execution-map.cjs');
-const { createProgressRecovery } = require('../electron/agent/progress-recovery.cjs');
+const { createContextManager } = require('../electron/agent/context-manager.cjs');
+const { createAgentEngine } = require('../electron/agent/engine.cjs');
+const { createProgressRecovery, taskRequiresMutation } = require('../electron/agent/progress-recovery.cjs');
 const { createProjectMap } = require('../electron/agent/project-map.cjs');
 const { createTaskStore } = require('../electron/agent/task-store.cjs');
 const { createTools } = require('../electron/agent/tools.cjs');
-const { auditReply } = require('../electron/agent/claim-audit.cjs');
+const { auditReply } = require('./claim-audit.cjs');
 
 async function fixtureReview({ purpose, history }) {
   const prompt = history.at(-1).content;
   let value;
-  if (purpose === 'request_understanding') value = { goal: 'Fixture task', expectedBehavior: 'Preserve the requested behavior', feature: 'fixture', trigger: '', assumptions: [], examples: [], questions: [], exclusions: [] };
-  else if (purpose === 'execution_requirements') {
-    const request = /Original request:\n([\s\S]*?)\nIntent:/.exec(prompt)?.[1] ?? 'Complete the requested task';
-    const placeholder = JSON.parse(/Current placeholder requirement:\n([^\n]+)/.exec(prompt)[1]);
-    value = { requirements: [{ text: request, verification_types: placeholder[0].verificationTypes }] };
-  }
-  else if (purpose === 'acceptance_planning') {
+  if (purpose === 'acceptance_planning') {
     const requirements = JSON.parse(/Requirements:\n([^\n]+)\nObserved project sources/.exec(prompt)[1]);
     value = { status: 'approved', criteria: requirements.map(item => ({ id: 'accept-' + item.id, requirementId: item.id, description: item.text, observable: 'Actual requested state observed', negativeCase: 'Invalid state remains rejected', method: item.verificationTypes.includes('research') ? 'observation' : 'command' })), missingRequirements: [], reason: 'Fixture criteria cover the request.' };
   } else value = { status: 'approved', reason: 'Fixture review observes an actual assertion against the application.' };
@@ -123,18 +119,45 @@ test('research support requires source text, remains scoped, and invalidates aft
   } finally { f.cleanup(); }
 });
 
-test('progress recovery survives checkpoints, detects repeated failures, and never ends a run', () => {
+test('progress recovery warns on repeated work and stops four identical calls', () => {
   let recovery = createProgressRecovery();
   assert.equal(recovery.observe('read_file', { b: 2, a: 1 }, 'same', 'e1', 'current'), null);
   assert.equal(recovery.observe('read_file', { a: 1, b: 2 }, 'same', 'e2', 'current'), null);
   recovery = createProgressRecovery(recovery.snapshot());
   const note = recovery.observe('read_file', { a: 1, b: 2 }, 'same', 'e3', 'current');
   assert.match(note.instruction, /Continue working/); assert.match(note.instruction, /read_evidence/); assert.equal(note.recovery, 1);
+  const stop = recovery.observe('read_file', { a: 1, b: 2 }, 'same', 'e4', 'current');
+  assert.equal(stop.stop, true); assert.match(stop.reason, /same read_file action/);
   recovery = createProgressRecovery();
   recovery.observe('verify_work', {}, '{"status":"failed"}', 'e1', 'current', false, true);
   assert.match(recovery.observe('verify_work', {}, '{"status":"failed"}', 'e2', 'current', false, true).reason, /failing/);
   const diverse = createProgressRecovery();
   for (let i = 0; i < 100; i++) assert.equal(diverse.observe('read_file', { file: i }, String(i), 'e' + i, 'current'), null);
+  const writeGuard = createProgressRecovery({}, { requiresMutation: true });
+  for (let i = 0; i < 40; i++) {
+    assert.equal(writeGuard.observe('read_file', { file: i }, String(i), 'w' + i, 'same'), null,
+      'long read-only preparation must not hit a source-write step cap');
+  }
+  assert.equal(writeGuard.snapshot().stopped, null);
+  assert.equal(writeGuard.snapshot().sinceProgress, 40);
+  assert.equal(taskRequiresMutation('Inspect the notes.', 'Full access'), false);
+  assert.equal(taskRequiresMutation('Add a live client and wire it into app.py.', 'Full access'), true);
+  assert.equal(taskRequiresMutation('Create two layout options only. Do not build a website.', 'Full access'), false);
+  recovery = createProgressRecovery();
+  recovery.observe('read_evidence', { evidence_id: 'bad-id' }, 'Error: Evidence bad-id is unavailable in this task.', 'ev1', 'current', false, true);
+  const evNote = recovery.observe('read_evidence', { evidence_id: 'bad-id' }, 'Error: Evidence bad-id is unavailable in this task.', 'ev2', 'current', false, true);
+  assert.match(evNote.instruction, /Do NOT call read_evidence with the same evidence_id again/);
+  assert.doesNotMatch(evNote.instruction, /Reuse saved evidence with read_evidence/);
+  recovery = createProgressRecovery();
+  assert.equal(recovery.observe('fetch_webpage', { url: 'https://releases?tab=hub' }, '{"status":"unavailable"}', 'f1', 'current', false, true), null);
+  const fetchWarn1 = recovery.observe('fetch_webpage', { url: 'https://releases?tab=hub' }, '{"status":"unavailable"}', 'f2', 'current', false, true);
+  assert.match(fetchWarn1.instruction, /Do NOT call fetch_webpage with the same URL or query again/);
+  assert.doesNotMatch(fetchWarn1.instruction, /Reuse saved evidence with read_evidence/);
+  const fetchWarn2 = recovery.observe('fetch_webpage', { url: 'https://releases?tab=hub' }, '{"status":"unavailable"}', 'f3', 'current', false, true);
+  assert.equal(fetchWarn2.stop, false, 'third call must emit final CRITICAL warning instead of being silenced by cooldown');
+  assert.match(fetchWarn2.instruction, /one more identical call will abort the task/);
+  const fetchStop = recovery.observe('fetch_webpage', { url: 'https://releases?tab=hub' }, '{"status":"unavailable"}', 'f4', 'current', false, true);
+  assert.equal(fetchStop.stop, true);
 });
 
 test('project map refreshes symbols and import edges when dependencies appear or disappear', async () => {
@@ -163,16 +186,23 @@ test('project map refreshes symbols and import edges when dependencies appear or
 
 test('per-task history migrates legacy storage and saves beyond the old aggregate limit', () => {
   const f = fixture();
+  let store, restoredStore, restored;
   try {
     const old = [{ id: 'task', turns: [{ id: 'turn', prompt: 'Keep prompt', reply: 'Keep reply', activity: [] }] }];
     fs.writeFileSync(path.join(f.root, 'agent-tasks.json'), JSON.stringify(old));
-    const store = createTaskStore(f.app); assert.deepEqual(store.read(), old);
+    store = createTaskStore(f.app); assert.deepEqual(store.read(), old);
     const tasks = Array.from({ length: 4 }, (_, i) => ({ id: 'task-' + i, turns: [{ id: 'turn', prompt: 'p'.repeat(8_000_000), reply: 'Exact reply ' + i, activity: [] }] }));
-    store.write(tasks); const restored = createTaskStore(f.app).read();
-    assert.equal(restored.length, 4); assert.equal(restored[3].turns[0].prompt.length, 8_000_000); assert.equal(restored[3].turns[0].reply, 'Exact reply 3');
+    store.write(tasks); restoredStore = createTaskStore(f.app); restored = restoredStore.read();
+    assert.equal(restored.length, 5); assert.ok(restored.some(task => task.id === 'task'));
+    assert.equal(restored.find(task => task.id === 'task-3').turns[0].prompt.length, 8_000_000);
+    assert.equal(restored.find(task => task.id === 'task-3').turns[0].reply, 'Exact reply 3');
     assert.throws(() => store.write([{ id: '../bad', turns: [] }]), /Invalid/);
-    assert.equal(store.read().length, 4);
-  } finally { f.cleanup(); }
+    assert.equal(store.read().length, 5);
+  } finally {
+    store?.close();
+    restoredStore?.close();
+    f.cleanup();
+  }
 });
 
 test('project map uses configured TypeScript aliases and reports Python structure honestly', async () => {
@@ -199,7 +229,7 @@ test('project map uses configured TypeScript aliases and reports Python structur
   } finally { f.cleanup(); }
 });
 
-test('engine links a real edited behavior to passing evidence and preserves it after restart', async () => {
+test('engine executes a real edit and returns the model reply without final review', async () => {
   const f = fixture();
   const root = fs.mkdtempSync(path.join(__dirname, 'agent-fixture-'));
   const { createAgentEngine } = require('../electron/agent/engine.cjs');
@@ -231,20 +261,56 @@ test('engine links a real edited behavior to passing evidence and preserves it a
       return { text: '', calls: [call], route: 'chat', raw: { content: null, tool_calls: [{ id: call.id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, usage: null };
     } });
     const result = await engine.run({ taskId: 'task', requestId: 'turn', modelId: 'opencode/big-pickle', accessMode: 'Full access', accessModeVersion: 2, messages: [{ role: 'user', content: 'Accept positive input and reject zero.' }] });
-    assert.equal(result.verification.requirements[0].status, 'verified');
+    assert.match(result.text, /Positive input is accepted/);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'module.exports = n => n > 0;');
     assert.equal(engine.taskMemory.read('task').status, 'completed');
-    assert.equal(engine.runState.scorecard().verified, 1, 'only current verified requirements count as a successful coding attempt');
     assert.equal(engine.execution.read('task', 'turn').projectSetup.profiles[0].projects[0].runtime.status, 'available', 'opening the workspace refreshes the initially empty runtime probe');
-    assert.equal((await engine.getExecution('task', 'turn')).execution.complete, true);
     assert.ok(events.some(event => event.type === 'execution'));
     assert.ok(events.filter(event => event.type === 'tool' && event.phase === 'completed').every(event => event.evidenceId));
     assert.equal(engine.journal.read('task'), null);
-    engine.shutdown();
-    engine = createAgentEngine(f.app, { getKey: () => 'fixture-key' }, () => {}, () => {});
-    assert.equal((await engine.getExecution('task', 'turn')).execution.complete, true);
-    fs.writeFileSync(file, 'module.exports = n => false;');
-    assert.equal((await engine.getExecution('task', 'turn')).execution.requirements[0].status, 'stale');
   } finally { engine?.shutdown(); fs.rmSync(root, { recursive: true, force: true }); f.cleanup(); }
+});
+
+test('engine stops a repeated read loop and returns a stalled summary', async () => {
+  const f = fixture();
+  const root = fs.mkdtempSync(path.join(__dirname, 'agent-stall-fixture-'));
+  const { createAgentEngine } = require('../electron/agent/engine.cjs');
+  let engine;
+  try {
+    fs.writeFileSync(path.join(root, 'package.json'), '{"name":"agent-stall-fixture"}');
+    const file = path.join(root, 'app.py');
+    fs.writeFileSync(file, Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join('\n'));
+    let calls = 0;
+    const events = [];
+    engine = createAgentEngine(f.app, { getKey: () => 'fixture-key' }, event => events.push(event), () => {}, {
+      reviewModel: fixtureReview,
+      requestModel: async () => {
+        calls++;
+        const name = calls === 1 ? 'open_workspace' : 'read';
+        const args = calls === 1 ? { directory: root } : { file, start_line: 1, end_line: 30 };
+        return {
+          text: '', calls: [{ id: 'stall-' + calls, name, args }], route: 'chat',
+          raw: { content: null, tool_calls: [{ id: 'stall-' + calls, type: 'function', function: { name, arguments: JSON.stringify(args) } }] },
+          usage: null,
+        };
+      },
+    });
+    const result = await engine.run({
+      taskId: 'stall-task', requestId: 'turn', modelId: 'opencode/big-pickle',
+      accessMode: 'Full access', accessModeVersion: 2,
+      messages: [{ role: 'user', content: 'Add a live API client to app.py.' }],
+    });
+    assert.equal(result.stalled, true);
+    assert.match(result.text, /Stopped before finishing/);
+    assert.match(result.text, /same read action/);
+    assert.ok(calls <= 5, `expected the guard to stop within five model calls, got ${calls}`);
+    assert.ok(events.some(event => event.type === 'activity' && /No progress detected/.test(event.message)));
+    assert.equal(engine.taskMemory.read('stall-task').status, 'stopped');
+  } finally {
+    engine?.shutdown();
+    fs.rmSync(root, { recursive: true, force: true });
+    f.cleanup();
+  }
 });
 
 test('stream capture redacts credentials split across chunks', () => {
@@ -258,7 +324,7 @@ test('stream capture redacts credentials split across chunks', () => {
   } finally { f.cleanup(); }
 });
 
-test('engine recovery and evidence survive compaction and a safe interrupted resume', async () => {
+test('engine evidence survives compaction and a safe interrupted resume', async () => {
   const f = fixture();
   const root = fs.mkdtempSync(path.join(__dirname, 'agent-fixture-'));
   const { createAgentEngine } = require('../electron/agent/engine.cjs');
@@ -271,7 +337,11 @@ test('engine recovery and evidence survive compaction and a safe interrupted res
     engine = createAgentEngine(f.app, { getKey: () => 'fixture-key' }, event => events.push(event), () => {}, { reviewModel: fixtureReview, requestModel: async () => {
       if (step > 6) throw new Error('Fixture interruption');
       const name = step === 0 ? 'open_workspace' : 'read_file';
-      const args = step === 0 ? { directory: root } : { file }; step++;
+      const ranges = [{ start_line: 1, end_line: 2 }, { start_line: 2, end_line: 3 }, { start_line: 1, end_line: 3 }, { start_line: 3, end_line: 3 }, { start_line: 1, end_line: 1 }];
+      const args = step === 0 ? { directory: root }
+        : step === 1 ? { file }
+          : { file, ...ranges[Math.min(ranges.length - 1, step - 2)] };
+      step++;
       const call = { id: 'call-' + step, name, args };
       const usage = step === 4 ? { input_tokens: 200000 } : null;
       return { text: '', calls: [call], route: 'chat', raw: { content: null, tool_calls: [{ id: call.id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] }, usage };
@@ -279,22 +349,159 @@ test('engine recovery and evidence survive compaction and a safe interrupted res
     const input = { taskId: 'task', requestId: 'turn', modelId: 'opencode/big-pickle', accessMode: 'Full access', accessModeVersion: 2, messages: [{ role: 'user', content: 'Inspect notes.' }] };
     await assert.rejects(engine.run(input), /Fixture interruption/);
     const checkpoint = engine.journal.read('task');
-    assert.equal(checkpoint.safe, true); assert.ok(checkpoint.recovery.recoveries >= 1);
+    assert.equal(checkpoint.safe, true); assert.equal(checkpoint.recovery.recoveries, 0);
     assert.ok(events.some(event => event.type === 'context' && event.compactions > 0));
-    assert.ok(events.some(event => event.type === 'activity' && /Reconsidering/.test(event.message)));
+    assert.equal(events.some(event => event.type === 'activity' && /Reconsidering/.test(event.message)), false);
     const records = (await engine.evidence.list('task', 'turn', 0, 100)).records;
-    const source = records.find(item => item.kind === 'tool' && item.name === 'read_file');
+    const source = records.find(item => item.kind === 'tool' && (item.name === 'read' || item.name === 'read_file'));
     assert.equal(engine.evidence.metadata('task', 'turn', source.id).outputChars, full.length);
     assert.equal(engine.evidence.matches('task', 'turn', source.id, 'Final source line'), true);
     assert.ok(records.some(item => item.kind === 'checkpoint'));
     engine.shutdown();
     engine = createAgentEngine(f.app, { getKey: () => 'fixture-key' }, () => {}, () => {}, { reviewModel: fixtureReview, requestModel: async ({ history }) => {
-      assert.ok(history.some(item => String(item.content).includes('Progress recovery')));
+      assert.equal(history.some(item => String(item.content).includes('Progress recovery')), false);
       return { text: 'Inspected notes; verification remains pending.', calls: [], route: 'chat', raw: { content: 'Inspected notes; verification remains pending.' }, usage: null };
     } });
     const result = await engine.run({ ...input, resume: true });
-    assert.match(result.text, /Requirements awaiting current verification/);
-    assert.equal(engine.taskMemory.read('task').status, 'partial');
+    assert.equal(result.text, 'Inspected notes; verification remains pending.');
+    assert.equal(engine.taskMemory.read('task').status, 'completed');
     assert.equal(engine.evidence.matches('task', 'turn', source.id, 'Final source line'), true);
   } finally { engine?.shutdown(); fs.rmSync(root, { recursive: true, force: true }); f.cleanup(); }
 });
+
+const SESSION_SUMMARY = `## Objective
+- Continue the fixture task.
+
+## Requirements
+- Preserve the existing work.
+
+## Decisions
+- Keep the current plan.
+
+## Work State
+### Completed
+- Earlier fixture work.
+
+### Active
+- Continue the task.
+
+### Blocked
+- (none)
+
+## Next Move
+1. Continue.
+
+## Relevant Files
+- \`fixture.txt\`: fixture file
+
+## Important Context
+- Fixture context.`;
+
+test('engine restores the saved session across turns and process restarts', async () => {
+  const f = fixture();
+  const root = fs.mkdtempSync(path.join(__dirname, 'agent-session-fixture-'));
+  let engine;
+  try {
+    fs.writeFileSync(path.join(root, 'package.json'), '{"name":"agent-session-fixture"}');
+    fs.writeFileSync(path.join(root, 'notes.txt'), 'remembered line');
+    let step = 0;
+    const events = [];
+    engine = createAgentEngine(f.app, { getKey: () => 'fixture-key' }, event => events.push(event), () => {}, {
+      requestModel: async () => {
+        step++;
+        if (step === 1) {
+          const args = { directory: root };
+          return { text: '', calls: [{ id: 'session-open', name: 'open_workspace', args }], route: 'chat', raw: {}, usage: { input_tokens: 1000 } };
+        }
+        if (step === 2) {
+          const args = { file: path.join(root, 'notes.txt') };
+          return { text: '', calls: [{ id: 'session-read', name: 'read_file', args }], route: 'chat', raw: {}, usage: { input_tokens: 2000 } };
+        }
+        return { text: 'First saved reply', calls: [], route: 'chat', raw: { content: 'First saved reply' }, usage: { input_tokens: 4321 } };
+      },
+    });
+    await engine.run({ taskId: 'session-task', requestId: 'turn-1', modelId: 'opencode/big-pickle', accessMode: 'Full access', accessModeVersion: 2, contextLimitTokens: 200000, messages: [{ role: 'user', content: 'Open the fixture and read its notes.' }] });
+    const saved = engine.sessions.read('session-task');
+    assert.ok(saved, 'a completed turn saves the continuing session');
+    assert.equal(saved.context.lastInputTokens, 4321);
+    assert.ok(saved.history.some(message => message.role === 'assistant' && message.content === 'First saved reply'));
+    engine.shutdown();
+    engine = null;
+
+    let sawSession = false;
+    const secondEvents = [];
+    engine = createAgentEngine(f.app, { getKey: () => 'fixture-key' }, event => secondEvents.push(event), () => {}, {
+      requestModel: async ({ history }) => {
+        sawSession = history.some(message => message.role === 'assistant' && message.content === 'First saved reply')
+          && history.some(message => message.role === 'tool')
+          && history.some(message => message.role === 'user' && message.content === 'Second request.')
+          && history.filter(message => message.role === 'user' && message.content === 'Open the fixture and read its notes.').length === 1;
+        return { text: 'Second saved reply', calls: [], route: 'chat', raw: { content: 'Second saved reply' }, usage: { input_tokens: 5000 } };
+      },
+    });
+    const result = await engine.run({ taskId: 'session-task', requestId: 'turn-2', modelId: 'opencode/big-pickle', accessMode: 'Full access', accessModeVersion: 2, contextLimitTokens: 200000,
+      messages: [
+        { role: 'user', content: 'Open the fixture and read its notes.' },
+        { role: 'assistant', content: 'First saved reply' },
+        { role: 'user', content: 'Second request.' },
+      ] });
+    assert.equal(result.text, 'Second saved reply');
+    assert.equal(sawSession, true);
+    assert.ok(secondEvents.some(event => event.type === 'context' && event.lastInputTokens === 4321 && event.contextSource === 'provider'), 'the next turn restores the provider context measurement');
+    assert.equal(engine.journal.read('session-task'), null);
+    assert.ok(engine.sessions.read('session-task'));
+  } finally {
+    engine?.shutdown();
+    fs.rmSync(root, { recursive: true, force: true });
+    f.cleanup();
+  }
+});
+
+test('an already summarized saved session is not summarized again without new growth', async () => {
+  const f = fixture();
+  const root = fs.mkdtempSync(path.join(__dirname, 'agent-summary-session-fixture-'));
+  let engine;
+  try {
+    const history = [{ role: 'user', content: 'Start the fixture task.' }];
+    for (let index = 0; index < 30; index++) {
+      history.push({ role: 'assistant', content: 'Saved answer ' + index + '. ' + 'x'.repeat(700) });
+      if (index < 29) history.push({ role: 'user', content: 'Saved request ' + index + '. ' + 'y'.repeat(200) });
+    }
+    history.push({ role: 'user', content: 'Current request: continue the fixture task.' });
+    const context = createContextManager(history, [{ role: 'user', content: 'Current request: continue the fixture task.' }], null, () => 'Saved task context', {
+      taskId: 'summary-session', modelId: 'opencode/big-pickle', contextLimitTokens: 4000,
+      summarize: async () => ({ text: SESSION_SUMMARY, usage: { input_tokens: 100, output_tokens: 50 } }),
+    });
+    const compacted = await context.compactWithSummary({ force: true, workspaces: [], changes: [], verification: null });
+    assert.equal(compacted.status, 'completed');
+    assert.match(history[0].content, /^<conversation-checkpoint>/);
+
+    let summaryCalls = 0;
+    let mainCalls = 0;
+    engine = createAgentEngine(f.app, { getKey: () => 'fixture-key' }, () => {}, () => {}, {
+      requestModel: async ({ history: requestHistory, purpose }) => {
+        if (purpose === 'compaction') {
+          summaryCalls++;
+          return { text: SESSION_SUMMARY, calls: [], route: 'chat', raw: { content: SESSION_SUMMARY }, usage: { input_tokens: 100, output_tokens: 50 } };
+        }
+        mainCalls++;
+        assert.match(String(requestHistory[0]?.content ?? ''), /^<conversation-checkpoint>/);
+        return { text: 'Continued without another summary.', calls: [], route: 'chat', raw: { content: 'Continued without another summary.' }, usage: { input_tokens: 1800 } };
+      },
+    });
+    engine.sessions.write('summary-session', {
+      modelId: 'opencode/big-pickle', accessMode: 'Full access', designProfile: 'normal',
+      lastRequestId: 'turn-1', history, context: context.snapshot(),
+    });
+    const result = await engine.run({ taskId: 'summary-session', requestId: 'turn-2', modelId: 'opencode/big-pickle', accessMode: 'Full access', accessModeVersion: 2, contextLimitTokens: 4000,
+      messages: [{ role: 'user', content: 'Follow up on the fixture task.' }] });
+    assert.equal(result.text, 'Continued without another summary.');
+    assert.equal(mainCalls, 1);
+    assert.equal(summaryCalls, 0, 'the restored summary checkpoint must prevent a duplicate summary');
+  } finally {
+    engine?.shutdown();
+    fs.rmSync(root, { recursive: true, force: true });
+    f.cleanup();
+  }
+});
+

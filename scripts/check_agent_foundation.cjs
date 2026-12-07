@@ -5,7 +5,9 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { createTaskContract, updateTaskContract } = require('../electron/agent/task-contract.cjs');
-const { isContinuationRequest } = require('../electron/agent/task-continuation.cjs');
+const { isContinuationRequest, latestUserRequest } = require('../electron/agent/task-continuation.cjs');
+const { synthesizeUniversalPlan } = require('./legacy/universal-plan.cjs');
+
 const { createTaskMemoryStore } = require('../electron/agent/task-memory-store.cjs');
 const { createImageStore } = require('../electron/agent/image-store.cjs');
 const { messagesFor, instructionsFor, requestBody } = require('../electron/agent/model-client.cjs');
@@ -13,7 +15,7 @@ const { createRunJournal } = require('../electron/agent/run-journal.cjs');
 const { automaticChoice, normalizeAccessMode } = require('../electron/agent/access-mode.cjs');
 const { createTools } = require('../electron/agent/tools.cjs');
 const { summarizeVerification } = require('../electron/agent/verification.cjs');
-const { auditReply, removeUnsupportedClaims } = require('../electron/agent/claim-audit.cjs');
+const { auditReply, removeUnsupportedClaims } = require('./claim-audit.cjs');
 const { localUrl } = require('../electron/agent/preview-website.cjs');
 
 test('task criteria survive a memory write and resume', () => {
@@ -38,10 +40,47 @@ test('short continuation messages preserve the existing task objective', () => {
   const contract = createTaskContract('Build a premium Toyota C-HR Three.js site');
   assert.equal(isContinuationRequest('continue'), true);
   assert.equal(isContinuationRequest('Please finish the task.'), true);
+  assert.equal(isContinuationRequest('do'), true);
+  assert.equal(isContinuationRequest('do it'), true);
+  assert.equal(isContinuationRequest('go ahead'), true);
   assert.equal(isContinuationRequest('Continue by adding mobile controls'), false);
+  assert.equal(isContinuationRequest('do something else'), false);
   assert.equal(createTaskContract('continue', contract).objective, 'Build a premium Toyota C-HR Three.js site');
   assert.equal(createTaskContract('Add mobile controls', contract).objective, 'Build a premium Toyota C-HR Three.js site');
   assert.equal(createTaskContract('Add mobile controls').objective, 'Add mobile controls');
+});
+
+test('visual website edits use an observed user-flow criterion, not a build check', () => {
+  const requirements = JSON.parse(synthesizeUniversalPlan('execution_requirements', 'make proper trees with leaves and make it good looking'));
+  assert.deepEqual(requirements.requirements[0].verification_types, ['focused', 'user_flow']);
+  assert.equal(requirements.requirements.some(item => item.verification_types.includes('build')), false);
+});
+
+test('compile requirements cannot be satisfied by an observation alone', () => {
+  const acceptance = JSON.parse(synthesizeUniversalPlan(
+    'acceptance_planning',
+    'verify the website',
+    'Requirements:\n' + JSON.stringify([{ id: 'r-goal-2', text: 'Verify modified code compiles cleanly without syntax errors.', verification_types: ['focused'] }]),
+  ));
+  assert.equal(acceptance.criteria[0].method, 'command');
+});
+
+test('assistant prose is never treated as the current user request', () => {
+  const messages = [
+    { role: 'user', content: 'make the flowers more realistic' },
+    { role: 'assistant', content: 'No source files were modified. This turn is read-only.' },
+  ];
+  assert.equal(latestUserRequest(messages), 'make the flowers more realistic');
+  assert.equal(latestUserRequest([{ role: 'assistant', content: 'No source files were modified.' }], 'saved objective'), 'saved objective');
+});
+
+test('desktop-control requests use computer observation criteria, not a build check', () => {
+  const prompt = 'Use desktop control, not screenshots. Observe the open Calculator, calculate 100 - 1 using observed control refs, verify the display shows 99, and ask for approval before entering the calculation.';
+  const requirements = JSON.parse(synthesizeUniversalPlan('execution_requirements', prompt));
+  assert.equal(requirements.requirements.length, 1);
+  assert.deepEqual(requirements.requirements[0].verification_types, ['user_flow']);
+  assert.match(requirements.requirements[0].text, /Windows UI Automation/);
+  assert.doesNotMatch(JSON.stringify(requirements), /compiles cleanly/);
 });
 
 test('stale checks and skipped checks never become passed', () => {
@@ -111,7 +150,8 @@ test('safe resume metadata retains the original specialty', () => {
     journal.write({ taskId: 'task-1', requestId: 'request-1', modelId: 'opencode-go/kimi-k3', accessMode: 'Full access', thinkingVariant: null,
       specialty: '3d-website', history: [{ role: 'user', content: 'Build a site' }], safe: true });
     assert.equal(journal.metadata('task-1').specialty, '3d-website');
-    assert.equal(journal.metadata('task-1').context.budgetTokens, 200000);
+    assert.equal(journal.metadata('task-1').context.budgetTokens, 1048576);
+    assert.equal(journal.metadata('task-1').context.budgetSource, 'catalog');
     assert.equal(journal.read('task-1').specialty, '3d-website');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -197,9 +237,9 @@ test('Plan exposes only read tools and rejects a direct command call', async () 
   const tools = createTools(null, null, null, 'task-1', new AbortController().signal,
     null, null, null, null, null, null, null, null, 'Plan');
   const names = tools.definitions('Plan').map(tool => tool.name);
-  assert.ok(names.includes('search_content'));
+  assert.ok(names.includes('grep'));
   assert.ok(names.includes('open_workspace'));
-  for (const forbidden of ['git_status', 'run_command', 'verify_work', 'apply_edit', 'delete_file', 'apply_patch_batch', 'preview_website', 'start_preview_server']) {
+  for (const forbidden of ['git_status', 'shell', 'verify', 'edit', 'delete_file', 'apply_patch_batch', 'preview', 'preview_server']) {
     assert.ok(!names.includes(forbidden), `${forbidden} must be unavailable in Plan mode`);
     await assert.rejects(tools.call(forbidden, {}), /Plan mode allows research and reading only/);
   }

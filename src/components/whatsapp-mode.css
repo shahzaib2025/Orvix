@@ -1,0 +1,1266 @@
+/* ==========================================================================
+   WhatsApp Modes Page - Simple Non-Color Dark Theme (Matching Agent Page)
+   Clean matte neutral surfaces (#171717, #1e1e1e, #242424, #303030)
+   No light/unique tints, no purples, no blues, no glowing effects
+   ========================================================================== */
+
+.whatsapp-modes-container {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  color: #ededed;
+  padding-bottom: 40px;
+  background: transparent;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* ==========================================================================
+   Top Header Stats & Quick Ribbon
+   ========================================================================== */
+
+.wa-modes-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 20px;
+  background: #1e1e1e;
+  border: 1px solid #303030;
+  border-radius: 14px;
+}
+
+.wa-modes-ribbon-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wa-modes-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  background: #262626;
+  border: 1px solid #363636;
+  color: #ededed;
+}
+
+.wa-modes-pill.purple,
+.wa-modes-pill.blue {
+  background: #262626;
+  border-color: #363636;
+  color: #ededed;
+}
+
+.wa-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #25d366;
+}
+
+.wa-ribbon-stat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #9e9e9e;
+  padding: 5px 12px;
+  background: #242424;
+  border: 1px solid #303030;
+  border-radius: 8px;
+}
+
+.wa-ribbon-stat strong {
+  color: #ededed;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   Filter Tabs & Search
+   ========================================================================== */
+
+.wa-modes-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.wa-modes-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 3px;
+  background: #1b1b1b;
+  border: 1px solid #2d2d2d;
+  border-radius: 10px;
+}
+
+.wa-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: 7px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #8f8f8f;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.wa-mode-tab:hover {
+  background: #262626;
+  color: #ededed;
+}
+
+.wa-mode-tab.active {
+  background: #303030;
+  border-color: #3f3f3f;
+  color: #ffffff;
+}
+
+.wa-mode-tab .tab-badge {
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: #242424;
+  border: 1px solid #333333;
+  font-size: 10px;
+  font-weight: 600;
+  color: inherit;
+}
+
+.wa-mode-tab.active .tab-badge {
+  background: #3b3b3b;
+  border-color: #484848;
+}
+
+.wa-modes-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 13px;
+  background: #1c1c1c;
+  border: 1px solid #303030;
+  border-radius: 9px;
+  min-width: 250px;
+  color: #8f8f8f;
+  transition: border-color 0.15s ease;
+}
+
+.wa-modes-search:focus-within {
+  border-color: #4a4a4a;
+  background: #1e1e1e;
+}
+
+.wa-modes-search input {
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: #ededed;
+  font-size: 12px;
+  width: 100%;
+}
+
+.wa-modes-search input::placeholder {
+  color: #666666;
+}
+
+/* ==========================================================================
+   Modes Grid
+   ========================================================================== */
+
+.wa-modes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 768px) {
+  .wa-modes-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Mode Card (Non-color, Agent page style)
+   ========================================================================== */
+
+.wa-mode-card {
+  display: flex;
+  flex-direction: column;
+  background: #1e1e1e;
+  border: 1px solid #303030;
+  border-radius: 14px;
+  padding: 20px;
+  position: relative;
+  overflow: hidden;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.wa-mode-card:hover {
+  background: #232323;
+  border-color: #3d3d3d;
+}
+
+.wa-mode-card.is-active {
+  background: #202020;
+  border-color: #444444;
+}
+
+/* Card Header */
+.wa-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.wa-card-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.wa-mode-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: #282828;
+  border: 1px solid #363636;
+  color: #cfcfcf;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.wa-mode-card.is-active .wa-mode-icon-box {
+  background: #303030;
+  border-color: #404040;
+  color: #ffffff;
+}
+
+/* Non-color fallback for legacy color classes */
+.wa-mode-icon-box.purple,
+.wa-mode-icon-box.blue,
+.wa-mode-icon-box.amber {
+  background: #282828;
+  border-color: #363636;
+  color: #cfcfcf;
+}
+
+.wa-card-title-group h3 {
+  font-size: 15px;
+  font-weight: 650;
+  margin: 0 0 3px;
+  color: #f1f1f1;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wa-card-eyebrow {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #8c8c8c;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.wa-card-eyebrow.purple,
+.wa-card-eyebrow.blue,
+.wa-card-eyebrow.amber {
+  color: #8c8c8c;
+}
+
+/* Switch Toggle - Simple Non-Color Matte */
+.wa-toggle-btn {
+  width: 40px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #2c2c2c;
+  border: 1px solid #383838;
+  position: relative;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+.wa-toggle-btn::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #8e8e8e;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.wa-toggle-btn.is-checked {
+  background: #25d366;
+  border-color: #25d366;
+}
+
+.wa-toggle-btn.is-checked::after {
+  transform: translateX(18px);
+  background: #ffffff;
+}
+
+/* Card Body */
+.wa-card-desc {
+  font-size: 12px;
+  color: #9a9a9a;
+  line-height: 1.6;
+  margin: 0 0 14px;
+  flex: 1;
+}
+
+/* Feature Details Pill Container */
+.wa-card-features {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #171717;
+  border: 1px solid #292929;
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+}
+
+.wa-feature-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.wa-feature-row span.label {
+  color: #787878;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wa-feature-row span.value {
+  color: #d6d6d6;
+  font-weight: 550;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+
+.wa-feature-row span.value.highlight {
+  color: #e5e5e5;
+}
+
+.wa-feature-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.wa-feature-tag {
+  font-size: 10px;
+  font-weight: 600;
+  color: #b5b5b5;
+  background: #242424;
+  border: 1px solid #333333;
+  padding: 3px 8px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wa-feature-tag code {
+  color: #ededed;
+  font-family: inherit;
+  font-weight: 650;
+}
+
+/* Card Footer Actions */
+.wa-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid #2b2b2b;
+  padding-top: 12px;
+  margin-top: auto;
+}
+
+.wa-badge-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 650;
+  color: #6e6e6e;
+}
+
+.wa-badge-status.active {
+  color: #d1d1d1;
+}
+
+.wa-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #555555;
+}
+
+.wa-badge-status.active .wa-status-dot {
+  background: #25d366;
+}
+
+.wa-card-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  background: #262626;
+  border: 1px solid #363636;
+  color: #cfcfcf;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.wa-card-btn:hover {
+  background: #303030;
+  color: #ffffff;
+  border-color: #444444;
+}
+
+.wa-card-btn.primary {
+  background: #2e2e2e;
+  border-color: #404040;
+  color: #ffffff;
+}
+
+.wa-card-btn.primary:hover {
+  background: #383838;
+}
+
+/* ==========================================================================
+   Configuration Drawer / Modal
+   ========================================================================== */
+
+.wa-config-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.wa-config-modal {
+  width: min(100%, 540px);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: #1c1c1c;
+  border: 1px solid #333333;
+  border-radius: 14px;
+  padding: 24px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.wa-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #2c2c2c;
+  padding-bottom: 12px;
+}
+
+.wa-modal-header h3 {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 0;
+  color: #f1f1f1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wa-modal-close-btn {
+  background: transparent;
+  border: 0;
+  color: #888888;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.wa-modal-close-btn:hover {
+  color: #ffffff;
+  background: #2a2a2a;
+}
+
+.wa-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wa-form-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wa-sub-note {
+  font-size: 10.5px;
+  color: #888888;
+}
+
+.wa-form-group label {
+  font-size: 11px;
+  font-weight: 650;
+  color: #b5b5b5;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.wa-form-group input,
+.wa-form-group select,
+.wa-form-group textarea {
+  background: #141414;
+  border: 1px solid #2e2e2e;
+  border-radius: 8px;
+  color: #ededed;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  outline: 0;
+  width: 100%;
+}
+
+.wa-form-group input:focus,
+.wa-form-group select:focus,
+.wa-form-group textarea:focus {
+  border-color: #484848;
+}
+
+/* ==========================================================================
+   AI Chat Interactive Config Components
+   ========================================================================== */
+
+.wa-ai-chat-config-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Self-Chat Quick Card */
+.wa-self-chat-card {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #202020;
+  border: 1px solid #333333;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wa-self-chat-card.connected {
+  border-color: #383838;
+  background: #222222;
+}
+
+.wa-self-chat-card.unlinked {
+  border-color: #303030;
+  background: #1e1e1e;
+}
+
+.wa-self-chat-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.wa-self-chat-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: #2a2a2a;
+  border: 1px solid #383838;
+  display: grid;
+  place-items: center;
+  color: #e5e5e5;
+  flex-shrink: 0;
+}
+
+.wa-self-chat-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.wa-self-chat-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wa-self-chat-title strong {
+  font-size: 13px;
+  color: #ededed;
+  font-weight: 600;
+}
+
+.wa-self-status-tag {
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: #292929;
+  border: 1px solid #3d3d3d;
+  color: #8c8c8c;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.wa-self-status-tag.active {
+  background: #202820;
+  border-color: #2f402f;
+  color: #52c41a;
+}
+
+.wa-self-chat-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #9c9c9c;
+}
+
+.wa-self-chat-action {
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid #292929;
+  padding-top: 10px;
+}
+
+.wa-btn-add-me {
+  background: #2e2e2e !important;
+  color: #ffffff !important;
+  border-color: #444444 !important;
+}
+
+.wa-btn-remove {
+  background: #252525;
+  color: #cf6679;
+  border-color: #383838;
+}
+
+.wa-btn-remove:hover {
+  background: #2e2224;
+  border-color: #4a2d32;
+  color: #ff758f;
+}
+
+/* Target Chats Chips Wrap */
+.wa-chat-chips-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 40px;
+  padding: 10px;
+  background: #141414;
+  border: 1px solid #2a2a2a;
+  border-radius: 8px;
+}
+
+.wa-chat-chips-empty {
+  font-size: 11.5px;
+  color: #707070;
+  font-style: italic;
+  padding: 2px;
+}
+
+.wa-chat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: #242424;
+  border: 1px solid #363636;
+  color: #ededed;
+  max-width: 100%;
+}
+
+.wa-chat-chip.me-chip {
+  background: #252825;
+  border-color: #3b4d3b;
+  color: #9ae6b4;
+}
+
+.wa-chat-chip.group-chip {
+  background: #262626;
+  border-color: #3a3a3a;
+  color: #d1d5db;
+}
+
+.wa-chat-chip.dm-chip {
+  background: #222222;
+  border-color: #333333;
+  color: #e5e5e5;
+}
+
+.wa-chip-icon {
+  display: flex;
+  align-items: center;
+  opacity: 0.8;
+}
+
+.wa-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+.wa-chip-remove {
+  background: transparent;
+  border: 0;
+  color: #888888;
+  cursor: pointer;
+  padding: 1px;
+  display: flex;
+  align-items: center;
+  border-radius: 50%;
+  margin-left: 2px;
+}
+
+.wa-chip-remove:hover {
+  color: #ff6b6b;
+  background: rgba(255, 107, 107, 0.1);
+}
+
+/* Searchable Contact Picker */
+.wa-chat-picker-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.wa-chat-picker-search .wa-search-icon {
+  position: absolute;
+  left: 10px;
+  color: #707070;
+  pointer-events: none;
+}
+
+.wa-chat-picker-search input {
+  padding-left: 32px !important;
+  padding-right: 28px !important;
+}
+
+.wa-picker-clear {
+  position: absolute;
+  right: 8px;
+  background: transparent;
+  border: 0;
+  color: #707070;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.wa-picker-clear:hover {
+  color: #ffffff;
+}
+
+.wa-chat-options-scroll {
+  max-height: 180px;
+  overflow-y: auto;
+  background: #141414;
+  border: 1px solid #282828;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+}
+
+.wa-chat-option-empty {
+  padding: 14px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #707070;
+}
+
+.wa-chat-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #1f1f1f;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.wa-chat-option-row:last-child {
+  border-bottom: 0;
+}
+
+.wa-chat-option-row:hover {
+  background: #1e1e1e;
+}
+
+.wa-chat-option-row.me-option {
+  background: #181c18;
+}
+
+.wa-chat-option-row.me-option:hover {
+  background: #1f251f;
+}
+
+.wa-chat-option-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wa-opt-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #222222;
+  border: 1px solid #303030;
+  display: grid;
+  place-items: center;
+  color: #999999;
+  flex-shrink: 0;
+}
+
+.wa-chat-option-row.me-option .wa-opt-icon {
+  color: #52c41a;
+  border-color: #2e442e;
+}
+
+.wa-opt-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wa-opt-title {
+  font-size: 12px;
+  font-weight: 550;
+  color: #dedede;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa-opt-sub {
+  font-size: 10.5px;
+  color: #777777;
+}
+
+.wa-opt-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #242424;
+  border: 1px solid #333333;
+  color: #ededed;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+
+.wa-opt-add-btn:hover {
+  background: #303030;
+  color: #ffffff;
+  border-color: #444444;
+}
+
+/* Manual Phone Entry */
+.wa-manual-phone-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wa-manual-phone-row input {
+  flex: 1;
+}
+
+.wa-manual-phone-row button {
+  white-space: nowrap;
+}
+
+/* DM All Toggle Card */
+.wa-dm-all-toggle-card {
+  padding: 12px 14px;
+  background: #181818;
+  border: 1px solid #2c2c2c;
+  border-radius: 8px;
+}
+
+.wa-dm-all-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+  text-transform: none !important;
+}
+
+.wa-dm-all-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: #404040;
+  cursor: pointer;
+}
+
+.wa-dm-all-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wa-dm-all-text strong {
+  font-size: 12.5px;
+  color: #ededed;
+  font-weight: 600;
+}
+
+.wa-dm-all-text span {
+  font-size: 11px;
+  color: #888888;
+  line-height: 1.4;
+}
+
+/* ==========================================================================
+   Command Mode Interactive Config Components
+   ========================================================================== */
+
+.wa-command-config-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.wa-command-overview-card {
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: #1e1e1e;
+  border: 1px solid #2e2e2e;
+}
+
+.wa-cmd-overview-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.wa-cmd-overview-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: #262626;
+  border: 1px solid #363636;
+  display: grid;
+  place-items: center;
+  color: #ededed;
+  flex-shrink: 0;
+}
+
+.wa-cmd-overview-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wa-cmd-overview-info strong {
+  font-size: 12.5px;
+  color: #ededed;
+  font-weight: 600;
+}
+
+.wa-cmd-overview-info p {
+  margin: 0;
+  font-size: 11px;
+  color: #949494;
+  line-height: 1.4;
+}
+
+.wa-cmd-overview-info code {
+  background: #141414;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid #2e2e2e;
+  font-family: monospace;
+  font-size: 11px;
+  color: #ededed;
+}
+
+/* Prefix Presets */
+.wa-cmd-prefix-input-wrap input {
+  font-family: monospace;
+  font-size: 13.5px !important;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+}
+
+.wa-prefix-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.wa-prefix-presets-label {
+  font-size: 10.5px;
+  color: #7a7a7a;
+}
+
+.wa-preset-btn {
+  background: #202020;
+  border: 1px solid #303030;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-family: monospace;
+  color: #aaaaaa;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.wa-preset-btn:hover {
+  background: #282828;
+  color: #ededed;
+  border-color: #404040;
+}
+
+.wa-preset-btn.active {
+  background: #2b2b2b;
+  color: #ffffff;
+  border-color: #4a4a4a;
+  font-weight: 600;
+}
+
+/* Scope Options Grid */
+.wa-scope-options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.wa-scope-option-card {
+  padding: 10px 12px;
+  background: #181818;
+  border: 1px solid #2a2a2a;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.wa-scope-option-card:hover {
+  background: #1e1e1e;
+  border-color: #383838;
+}
+
+.wa-scope-option-card.selected {
+  background: #222222;
+  border-color: #454545;
+}
+
+.wa-scope-radio-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.wa-scope-radio-row input[type="radio"] {
+  width: 14px;
+  height: 14px;
+  accent-color: #404040;
+  cursor: pointer;
+  margin: 0;
+}
+
+.wa-scope-radio-row strong {
+  font-size: 11.5px;
+  color: #ededed;
+  font-weight: 600;
+}
+
+.wa-scope-option-card p {
+  margin: 0;
+  font-size: 10.5px;
+  color: #808080;
+  line-height: 1.35;
+}
+
+/* Capabilities Checklist */
+.wa-capabilities-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wa-capability-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 12px;
+  background: #181818;
+  border: 1px solid #292929;
+  border-radius: 8px;
+  cursor: pointer;
+  text-transform: none !important;
+}
+
+.wa-capability-item input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  accent-color: #404040;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wa-capability-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wa-capability-text strong {
+  font-size: 12px;
+  color: #ededed;
+  font-weight: 600;
+}
+
+.wa-capability-text span {
+  font-size: 10.5px;
+  color: #888888;
+  line-height: 1.35;
+}
+
+/* Cheatsheet Reference */
+.wa-cmd-cheatsheet-card {
+  padding: 12px 14px;
+  background: #141414;
+  border: 1px solid #282828;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wa-cmd-cheatsheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #ededed;
+  font-weight: 600;
+}
+
+.wa-cmd-cheatsheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wa-cmd-cheat-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 8px;
+  background: #1b1b1b;
+  border: 1px solid #262626;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.wa-cmd-cheat-item code {
+  font-family: monospace;
+  color: #9ae6b4;
+  font-weight: 600;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wa-cmd-cheat-item span {
+  color: #8c8c8c;
+  font-size: 10.5px;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid #2c2c2c;
+}
+
+.wa-toast-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 15px;
+  background: #242424;
+  border: 1px solid #383838;
+  border-radius: 9px;
+  color: #ededed;
+  font-size: 12px;
+  font-weight: 600;
+}

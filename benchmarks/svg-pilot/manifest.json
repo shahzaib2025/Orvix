@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "phase": 1,
+  "status": "capability_baseline_complete_authoring_and_motion_passing",
+  "requiredBrowser": "chromium",
+  "viewports": [
+    [390, 844],
+    [1440, 900]
+  ],
+  "fixtures": [
+    {
+      "id": "icon-basic",
+      "type": "capability",
+      "prompt": "icon-basic/prompt.md",
+      "expected": "icon-basic/expected.md",
+      "checkers": ["structure", "geometry", "visual"],
+      "severity": "major"
+    },
+    {
+      "id": "hero-simple",
+      "type": "capability",
+      "prompt": "hero-simple/prompt.md",
+      "expected": "hero-simple/expected.md",
+      "checkers": ["structure", "geometry", "responsive", "visual"],
+      "severity": "major"
+    },
+    {
+      "id": "organic-dense",
+      "type": "capability",
+      "prompt": "organic-dense/prompt.md",
+      "expected": "organic-dense/expected.md",
+      "checkers": ["structure", "geometry", "performance", "visual"],
+      "severity": "major"
+    },
+    {
+      "id": "ambient-motion",
+      "type": "capability",
+      "prompt": "ambient-motion/prompt.md",
+      "expected": "ambient-motion/expected.md",
+      "checkers": ["structure", "geometry", "motion", "reduced_motion", "visual"],
+      "severity": "major"
+    }
+  ],
+  "scorecard": "scorecard.md",
+  "baseline": "results/baseline-2026-11-19.md"
+}

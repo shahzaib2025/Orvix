@@ -1,118 +1,201 @@
-const {test}=require('node:test');
-const assert=require('node:assert/strict');
-const path=require('node:path'),Module=require('node:module');
-function load(file){const m=new Module(__filename,module);m.paths=module.paths;m._compile(require('esbuild').buildSync({entryPoints:[path.join(__dirname,'../src',file)],bundle:true,platform:'node',format:'cjs',write:false,external:['@google/genai'],logLevel:'silent'}).outputFiles[0].text,__filename);return m.exports;}
-const {SimpleFastVoiceSession}=load('simpleFastVoice.ts');
-const {FastProgressVoice,validProgress}=load('fastProgressVoice.ts');
-const {toolAcknowledgment}=load('fastToolAcknowledgment.ts');
-const tick=()=>new Promise(r=>setImmediate(r));
-function fixture(t){
-  const events=[],transcripts=[];let playing=0;
-  global.window={speechSynthesis:{cancel(){},getVoices:()=>[]},orvixDesktop:{logLive(_kind,message,details){events.push({message,details});}}};
-  const v=new SimpleFastVoiceSession([],{onStatus(){},onTranscript:e=>transcripts.push(e)});
-  // These fixtures exercise the bounded generation/recovery path separately
-  // from the bundled speech path tested below.
-  v.preparedAcknowledgment=()=>undefined;
-  v.stopped=false;v.kick=()=>{};v.beginTask('Do these requested operations');v.language='bn';
-  v.audioEngine={get hasPlayback(){return playing>0;},playAudio(_pcm,onStart){playing++;setTimeout(()=>{events.push({message:'onset'});onStart?.();},5);setTimeout(()=>{playing--;if(!playing){for(const r of v.playbackWaiters)r();v.playbackWaiters.clear();}},15);return Date.now()+5;},clearPlayback(){playing=0;},close(){playing=0;}};
-  v.progressVoice={readiness:'ready',close(){},generate:async c=>({text:toolAcknowledgment(c,'bn'),audio:['PCM'],generationMs:1})};
-  v.narrator={close(){},render:async()=>['PCM']};
-  v.dispatch=async(name,args)=>{events.push({message:'dispatch',name,args});return {status:'ok'};};v.ensureTask=async()=>{};
-  t.after(()=>v.stop());return {v,events,transcripts};
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const Module = require('node:module');
+const fs = require('node:fs');
+
+function load(file) {
+  const m = new Module(__filename, module);
+  m.paths = module.paths;
+  m._compile(
+    require('esbuild').buildSync({
+      entryPoints: [path.join(__dirname, '../src', file)],
+      bundle: true,
+      platform: 'node',
+      format: 'cjs',
+      write: false,
+      external: ['@google/genai'],
+      logLevel: 'silent',
+    }).outputFiles[0].text,
+    __filename,
+  );
+  return m.exports;
 }
-test('each of five sequential tools starts after its own spoken phrase; results wait for drain',async t=>{
- const f=fixture(t),calls=[{name:'browser_act',args:{action:'youtube_search',args:{query:'Anupam Roy'}}},{name:'browser_observe',args:{scope:'page'}},{name:'browser_act',args:{action:'click',args:{target:'observed'}}},{name:'browser_act',args:{action:'pause',args:{}}},{name:'list_directory',args:{path:'Desktop'}}];
- for(let i=0;i<calls.length;i++){const before=f.events.length;await f.v.runTool({...calls[i],id:'call-'+i});const e=f.events.slice(before);assert.equal(e.filter(x=>x.message==='dispatch').length,1);assert.ok(e.findIndex(x=>x.message==='onset')<e.findIndex(x=>x.message==='dispatch'));assert.equal(f.v.audioEngine.hasPlayback,false);}
- const complete=f.transcripts.filter(x=>x.delivery==='complete');assert.equal(complete.length,5);for(const e of complete){assert.ok(validProgress(e.text),e.text);assert.ok(e.text.trim().split(/\s+/).length>=2);}
+
+const { SimpleFastVoiceSession } = load('simpleFastVoice.ts');
+const { simpleFastInstruction } = load('simpleFastFlow.ts');
+const tick = () => new Promise(r => setImmediate(r));
+
+function fixture(t) {
+  const events = [], transcripts = [], progress = [], played = [];
+  let playing = 0;
+  global.window = {
+    speechSynthesis: { cancel() {}, getVoices: () => [] },
+    orvixDesktop: {
+      logLive(_kind, message, details) { events.push({ message, details }); },
+    },
+  };
+  const v = new SimpleFastVoiceSession([], {
+    onStatus() {},
+    onProgress: p => progress.push(p),
+    onTranscript: e => transcripts.push(e),
+  });
+  v.stopped = false;
+  v.kick = () => {};
+  v.session = { sendClientContent() {}, sendToolResponse: r => events.push({ message: 'toolResponse', r }), close() {} };
+  const drainHandler = v.audioEngine.onPlaybackDrained;
+  v.audioEngine = {
+    get hasPlayback() { return playing > 0; },
+    onPlaybackDrained: drainHandler,
+    playAudio(pcm) {
+      played.push(pcm);
+      playing++;
+      setTimeout(() => {
+        playing--;
+        if (!playing) v.audioEngine.onPlaybackDrained?.();
+      }, 15);
+      return Date.now();
+    },
+    clearPlayback() { playing = 0; },
+    close() { playing = 0; },
+  };
+  v.narrator = { close() {}, render: async () => ['PCM'] };
+  v.dispatch = async (name, args) => { events.push({ message: 'dispatch', name, args }); return { status: 'ok' }; };
+  v.ensureTask = async () => {};
+  v.beginTask('Do these requested operations');
+  t.after(() => v.stop());
+  return { v, events, transcripts, progress, played, drain: () => new Promise(r => setTimeout(r, 30)) };
+}
+
+test('system prompt lets AI choose acknowledgments naturally to prevent silent blank areas without forcing them', () => {
+  const prompt = simpleFastInstruction('2026-12-05', 'en', '');
+  assert.match(prompt, /never mandatory/i);
+  assert.match(prompt, /prevent.*blank areas/i);
+  assert.doesNotMatch(prompt, /without competing pre-tool filler; Orvix speaks the brief action acknowledgment/);
 });
 
-test('bundled speech gives every multistep tool immediate onset even with provider offline',async t=>{
- const f=fixture(t);delete f.v.preparedAcknowledgment;
- const {preparedToolAcknowledgment}=load('fastPreparedAcknowledgment.ts');f.v.preparedAcknowledgment=preparedToolAcknowledgment;
- let generations=0;f.v.progressVoice.generate=async()=>{generations++;throw Error('Provider offline');};
- const delays=[];
- for(const call of [{name:'web_search',args:{query:'solar panels'}},{name:'read_web_page',args:{url:'https://example.com'}},{name:'browser_observe',args:{}},{name:'browser_act',args:{action:'pause'}},{name:'list_directory',args:{path:'Desktop'}}]){
-   const start=performance.now(),before=f.events.length;
-   await f.v.runTool(call);const events=f.events.slice(before),onset=events.find(e=>e.message.endsWith('Acknowledgment audio onset'));
-   assert.ok(onset,'Own speech onset');assert.ok(onset.details.elapsedMs<100);delays.push(onset.details.elapsedMs);
-   assert.ok(events.findIndex(e=>e.message==='onset')<events.findIndex(e=>e.message==='dispatch'));
-   assert.ok(performance.now()-start<1000);
- }
- assert.equal(generations,0);assert.equal(f.transcripts.filter(e=>e.delivery==='complete').length,5);
+test('tools dispatch immediately with zero forced controller audio or fake progress transcripts when AI chooses silence', async t => {
+  const f = fixture(t);
+  const calls = [
+    { name: 'browser_act', args: { action: 'youtube_search', args: { query: 'Anupam Roy' } } },
+    { name: 'web_search', args: { query: 'solar cells' } },
+    { name: 'list_directory', args: { path: 'Desktop' } },
+  ];
+  for (let i = 0; i < calls.length; i++) {
+    await f.v.runTool({ ...calls[i], id: 'call-' + i });
+  }
+  assert.equal(f.events.filter(e => e.message === 'dispatch').length, 3);
+  assert.equal(f.played.length, 0, 'No controller-injected ack audio should play');
+  assert.equal(f.transcripts.filter(x => x.phase === 'progress').length, 0, 'No fake spoken progress transcripts');
+  assert.ok(f.progress.some(p => p.phase === 'working'), 'Lightweight visible UI stage updates stay intact');
 });
 
-test('browser inventory does not delay or precede the spoken action notice',async t=>{
- const f=fixture(t);window.orvixDesktop.browserObserve=async()=>{f.events.push({message:'inventory'});return {observation:{tabs:[]}};};
- // Real dispatch preflight resides inside execute, before the injected dispatch.
- await f.v.runTool({name:'browser_act',args:{action:'youtube_search',args:{query:'song'}}});
- assert.ok(f.events.findIndex(e=>e.message==='onset')<f.events.findIndex(e=>e.message==='inventory'));
+test('AI-chosen short/Bangla pre-tool speech plays unconditionally and merges post-toolCall chunks into one progress bubble without spilling into final answer', async t => {
+  const f = fixture(t);
+  f.v.beginTask('ঢাকার আবহাওয়া কেমন?');
+  f.v.language = 'bn';
+  // Model speaks first 2-word fragment before toolCall arrives (previously dropped by validProgress/word-count guard).
+  f.v.receive({
+    serverContent: {
+      outputTranscription: { text: 'ঢাকার আবহাওয়াটা ' },
+      modelTurn: { parts: [{ inlineData: { data: 'PRE_1', mimeType: 'audio/pcm;rate=24000' } }] },
+    },
+  });
+  assert.equal(f.played.length, 0, 'Buffered cleanly until toolCall distinguishes ack from unverified reply');
+  f.v.receive({
+    toolCall: { functionCalls: [{ id: 'w1', name: 'get_weather', args: { location: 'Dhaka' } }] },
+  });
+  assert.deepEqual(f.played, ['PRE_1'], 'Pre-tool PCM flushes immediately without validProgress censorship');
+  // Rest of the pre-tool sentence arrives right after toolCall before submitResults.
+  f.v.receive({
+    serverContent: {
+      outputTranscription: { text: 'দেখে নিচ্ছি।' },
+      modelTurn: { parts: [{ inlineData: { data: 'PRE_2', mimeType: 'audio/pcm;rate=24000' } }] },
+      generationComplete: true,
+    },
+  });
+  assert.deepEqual(f.played, ['PRE_1', 'PRE_2']);
+  await f.drain();
+  const progressEntries = f.transcripts.filter(x => x.phase === 'progress');
+  const ids = new Set(progressEntries.map(x => x.id));
+  assert.equal(ids.size, 1, 'Pre-tool utterance updates a single transcript ID');
+  assert.equal(progressEntries.at(-1).text, 'ঢাকার আবহাওয়াটা দেখে নিচ্ছি।');
+  assert.equal(progressEntries.at(-1).delivery, 'complete');
+  assert.equal(f.v.turnText, '', 'Pre-tool wording must not leak into post-tool turnText');
 });
 
-test('PC status request forces an acknowledged read before provider reporting',async t=>{
- const f=fixture(t);f.v.beginTask('accha pc status dekho to');assert.equal(f.v.firstOperation.name,'get_pc_status');
- await f.v.runTool(f.v.firstOperation);assert.equal(f.transcripts.filter(e=>e.delivery==='complete').length,1);
+test('fast early read waits for active pre-tool sentence boundary without leaking into final response, while overlapping tool execution', async t => {
+  const f = fixture(t);
+  let resolveSearch;
+  f.v.dispatch = async () => new Promise(r => resolveSearch = r);
+  f.v.beginTask('Search solar efficiency');
+  f.v.receive({
+    serverContent: {
+      outputTranscription: { text: 'Let me look ' },
+      modelTurn: { parts: [{ inlineData: { data: 'PCM_A', mimeType: 'audio/pcm;rate=24000' } }] },
+    },
+  });
+  f.v.receive({ toolCall: { functionCalls: [{ id: 's1', name: 'web_search', args: { query: 'solar efficiency' } }] } });
+  const pendingTool = f.v.runTool({ id: 's1', name: 'web_search', args: { query: 'solar efficiency' } });
+  await tick();
+  assert.ok(resolveSearch, 'Tool executes immediately in parallel with pre-tool speech');
+  resolveSearch({ status: 'ok', results: [] });
+  await tick();
+  // Result should hold briefly until pre-tool sentence completes so "that up." stays in progress, not post-tool result.
+  assert.equal(f.v.resultSubmittedAt, undefined);
+  f.v.receive({ serverContent: { outputTranscription: { text: 'that up.' }, generationComplete: true } });
+  await pendingTool;
+  assert.ok(f.v.resultSubmittedAt !== undefined);
+  assert.equal(f.transcripts.filter(x => x.phase === 'progress').at(-1).text, 'Let me look that up.');
+  assert.equal(f.v.turnText, '');
 });
 
-test('every action category has usable prepared Bangla and English speech',()=>{
- const {preparedToolAcknowledgment}=load('fastPreparedAcknowledgment.ts');
- const calls=[{name:'web_search'},{name:'read_web_page'},{name:'get_pc_status'},...['search','pause','play','select','open','minimize','maximize','restore','focus','close','click','scroll'].map(action=>({name:'browser_act',action})),{name:'list_directory'},{name:'read_file'},{name:'write_file'},{name:'get_weather'},{name:'unknown'}];
- for(const language of ['bn','en'])for(const operation of calls){
-   const clip=preparedToolAcknowledgment({stage:'tool',goal:'Private content must not enter prepared speech',operation},language);
-   assert.ok(clip,language+' '+JSON.stringify(operation));assert.ok(validProgress(clip.text),clip.text);
-   assert.ok(clip.text.trim().split(/\s+/).length>=2);assert.equal(clip.generationMs,0);
-   const pcm=Buffer.from(clip.audio.join(''),'base64');assert.equal(pcm.length%2,0);assert.ok(pcm.length>2400);
-   let first=0;while(first+1<pcm.length&&Math.abs(pcm.readInt16LE(first))<=33)first+=2;
-   assert.ok(first/48<=25,'Leading silence must remain under 25 ms');
- }
+test('non-blocking read results settle once without unsupported scheduling', async t => {
+  const f = fixture(t), responses = [];
+  f.v.session = { sendToolResponse: r => responses.push(r), close() {} };
+  const receipt = await f.v.runTool({ id: 'nonblocking', name: 'web_search', args: { query: 'example' } });
+  f.v.pendingResponses.push(receipt);
+  f.v.submitResults();
+  assert.equal(responses.length, 1);
+  assert.equal('scheduling' in responses[0].functionResponses[0], false);
+  assert.equal('willContinue' in responses[0].functionResponses[0], false);
 });
 
-test('work selection receives an immediate notice but conversation has none',async t=>{
- const f=fixture(t);f.v.beginTask('Open YouTube and play a song');assert.equal(f.v.taskAckPending,true);
- await f.v.acknowledgeTask();assert.equal(f.transcripts.filter(e=>e.delivery==='complete').length,1);
- f.v.beginTask('hi');assert.equal(f.v.taskAckPending,false);
+test('stop prevents subsequent tool dispatch cleanly', async t => {
+  const f = fixture(t);
+  f.v.stop();
+  const result = await f.v.runTool({ name: 'browser_observe', args: { scope: 'page' } });
+  assert.equal(f.events.filter(e => e.message === 'dispatch').length, 0);
+  assert.equal(result.result.status, 'cancelled');
 });
 
-test('non-blocking read results settle once with WHEN_IDLE scheduling',async t=>{
- const f=fixture(t),responses=[];f.v.session={sendToolResponse:r=>responses.push(r),close(){}};
- const receipt=await f.v.runTool({id:'nonblocking',name:'web_search',args:{query:'example'}});
- assert.equal(f.v.audioEngine.hasPlayback,false);f.v.pendingResponses.push(receipt);f.v.submitResults();
- assert.equal(responses.length,1);assert.equal(responses[0].functionResponses[0].scheduling,'WHEN_IDLE');
- assert.equal(responses[0].functionResponses[0].willContinue,false);
+test('Fast UI messagesForDisplay deduplicates identical progress/status updates and preserves clean Thinking labels', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
+  const fn = source.slice(source.indexOf('function messagesForDisplay('), source.indexOf('\nfunction App()'));
+  const mod = new Module(__filename, module);
+  mod._compile(require('esbuild').transformSync(fn + '\nmodule.exports={messagesForDisplay};', { loader: 'ts', format: 'cjs' }).code, __filename);
+  const { messagesForDisplay } = mod.exports;
+  const out = messagesForDisplay([
+    { id: 'u1', role: 'user', mode: 'Fast', text: 'Check Dhaka' },
+    { id: 'p1', role: 'assistant', mode: 'Fast', phase: 'progress', delivery: 'complete', text: 'Let me check Dhaka.' },
+    { id: 's1', role: 'assistant', mode: 'Fast', phase: 'status', progressPhase: 'working', text: 'Let me check Dhaka.' },
+    { id: 'f1', role: 'assistant', mode: 'Fast', phase: 'final', delivery: 'complete', text: 'Dhaka is 28 C.' },
+  ]);
+  assert.equal(out[1].updates.length, 1);
+  assert.equal(out[1].updates[0].text, 'Let me check Dhaka.');
+  const emptyFiltered = messagesForDisplay([
+    { id: 'u2', role: 'user', mode: 'Fast', text: 'hi' },
+    { id: 's2', role: 'assistant', mode: 'Fast', phase: 'status', progressPhase: 'waiting', text: '   ' },
+  ]);
+  assert.equal(emptyFiltered.length, 1, 'Empty assistant status entries must not produce a blank Orvix bubble');
 });
-test('timeout recovers with action-specific speech before dispatch',async t=>{
- const f=fixture(t);f.v.progressVoice.generate=async()=>{throw Error('Progress generation timed out.');};
- await f.v.runTool({id:'fallback',name:'browser_act',args:{action:'youtube_search',args:{query:'song'}}});
- assert.equal(f.events.filter(e=>e.message==='dispatch').length,1);assert.ok(f.events.findIndex(e=>e.message==='onset')<f.events.findIndex(e=>e.message==='dispatch'));assert.equal(f.transcripts.at(-1).delivery,'complete');assert.equal(f.transcripts.at(-1).text,'আচ্ছা, খুঁজে দেখি।');
-});
-test('quick window mutations also receive their own phrase',async t=>{
- const f=fixture(t);const receipt=await f.v.runTool({id:'window',name:'manage_window',args:{appName:'Notepad',action:'minimize'}});
- assert.equal(receipt.result.status,'ok');assert.equal(f.transcripts.filter(e=>e.delivery==='complete').length,1);assert.ok(f.events.findIndex(e=>e.message==='onset')<f.events.findIndex(e=>e.message==='dispatch'));
-});
-test('empty provider audio also recovers instead of silently running the tool',async t=>{
- const f=fixture(t);f.v.progressVoice.generate=async()=>({text:'আচ্ছা, খুঁজে দেখি।',audio:[],generationMs:1});
- await f.v.runTool({name:'browser_act',args:{action:'youtube_search',args:{query:'song'}}});assert.equal(f.events.filter(e=>e.message==='dispatch').length,1);assert.ok(f.events.some(e=>e.message.endsWith('Acknowledgment voice recovering')));
-});
-test('all speech failures leave the tool undispatched',async t=>{
- const f=fixture(t);f.v.progressVoice.generate=async()=>{throw Error('timeout');};f.v.narrator.render=async()=>{throw Error('renderer unavailable');};
- const result=await f.v.runTool({name:'browser_act',args:{action:'youtube_search',args:{query:'song'}}});assert.equal(result.result.status,'acknowledgment_unavailable');assert.equal(result.result.dispatched,false);assert.equal(f.events.filter(e=>e.message==='dispatch').length,0);
-});
-test('silent PCM without audio onset cannot release dispatch',async t=>{
- const f=fixture(t);f.v.audioEngine.playAudio=()=>undefined;
- const result=await f.v.runTool({name:'browser_observe',args:{scope:'page'}});assert.equal(result.result.dispatched,false);assert.equal(f.events.filter(e=>e.message==='dispatch').length,0);
-});
-test('interruption while preparing fallback prevents stale speech and dispatch',async t=>{
- const f=fixture(t);let finish;f.v.progressVoice.generate=async()=>{throw Error('timeout');};f.v.narrator.render=()=>new Promise(r=>finish=r);
- const pending=f.v.runTool({name:'browser_observe',args:{scope:'page'}});while(!finish)await tick();f.v.interruptCurrent('typed');finish(['PCM']);await pending;assert.equal(f.events.filter(e=>e.message==='dispatch').length,0);assert.equal(f.events.filter(e=>e.message==='onset').length,0);
-});
-test('validated buffered acknowledgment may finish after startup deadline',async t=>{
- const v=new FastProgressVoice();v.session={sendClientContent(){},close(){}};t.after(()=>v.close());
- const pending=v.generate({stage:'tool',goal:'Find song',operation:{name:'browser_act',action:'youtube_search'},acceptCompleteLength:false},'bn',new AbortController().signal,80);
- await tick();v.receive({serverContent:{modelTurn:{parts:[{inlineData:{data:'PCM',mimeType:'audio/pcm;rate=24000'}}]}}});await new Promise(r=>setTimeout(r,120));
- v.receive({serverContent:{outputTranscription:{text:'আচ্ছা, গানটা খুঁজে দেখি।'},turnComplete:true}});assert.equal((await pending).audio.length,1);
-});
-test('one-word provider speech is repaired before any playback',async t=>{
- const v=new FastProgressVoice();let sends=0;v.session={sendClientContent(){sends++;},close(){}};t.after(()=>v.close());
- const pending=v.generate({stage:'tool',goal:'Find song',operation:{name:'browser_act',action:'youtube_search'}},'bn',new AbortController().signal,500);await tick();
- v.receive({serverContent:{outputTranscription:{text:'আচ্ছা।'},turnComplete:true}});assert.equal(sends,2);
- v.receive({serverContent:{outputTranscription:{text:'আচ্ছা, গানটা খুঁজে দেখি।'},modelTurn:{parts:[{inlineData:{data:'PCM',mimeType:'audio/pcm;rate=24000'}}]},turnComplete:true}});assert.equal((await pending).text,'আচ্ছা, গানটা খুঁজে দেখি।');
+
+test('Fast UI renders verified 4-level thinking switcher (MINIMAL/LOW/MEDIUM/HIGH) with glass pill styles', () => {
+  const appSource = fs.readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
+  const cssSource = fs.readFileSync(path.join(__dirname, '../src/styles.css'), 'utf8');
+  assert.match(appSource, /orvix\.fastThinkingDepth/);
+  assert.match(appSource, /\["MINIMAL",\s*"LOW",\s*"MEDIUM",\s*"HIGH"\]/);
+  assert.match(appSource, /thinking-depth\$\{mode === "Fast" \? " is-fast" : ""\}/);
+  assert.match(appSource, /autoGreeting:\s*options\?\.autoGreeting/);
+  assert.match(cssSource, /\.thinking-depth\.is-fast/);
 });

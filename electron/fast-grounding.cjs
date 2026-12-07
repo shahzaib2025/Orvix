@@ -1,4 +1,4 @@
-const { GoogleGenAI } = require('@google/genai');
+const { googleGenAI } = require('./google-genai.cjs');
 const { getCandidateApiKeys } = require('./live-auth.cjs');
 const { createHash } = require('node:crypto');
 const providerCooldowns=new Map();
@@ -30,7 +30,7 @@ function createGroundingReviewer({ client, timeoutMs = 22000 } = {}) {
         while(keyIndex<keys.length && (providerCooldowns.get(keyId(keyIndex))?.until||0)>Date.now())keyIndex++;
         if(keyIndex>=keys.length){const error=new Error('Configured evidence review keys are unavailable until their provider cooldown ends.');error.reviewCodes=[...new Set([...reviewCodes,...keys.map((_,index)=>providerCooldowns.get(keyId(index))?.status).filter(Number.isInteger)])];throw error;}
       }
-      const ai=client||new GoogleGenAI({apiKey:keys[keyIndex],httpOptions:{apiVersion:'v1beta',timeout:remaining}});
+      const ai=client||googleGenAI({apiKey:keys[keyIndex],httpOptions:{apiVersion:'v1beta',timeout:remaining}});
       try {result=await ai.models.generateContent({...request,config:{...request.config,httpOptions:{timeout:remaining,abortSignal:signal}}});break;}
       catch(error) {
         if(Number.isInteger(error?.status))reviewCodes.push(error.status);

@@ -1,7 +1,46 @@
 const { app, BrowserWindow, ipcMain, shell, screen, powerMonitor, powerSaveBlocker, safeStorage, session, Tray, Menu, dialog, desktopCapturer, Notification, clipboard } = require("electron");
+
+// --- Performance, GPU & Memory Switches ---
+// Keep Chromium's multi-process site isolation, background tab throttling, and
+// default V8 JIT intact so embedded browser tabs stay fast without lagging the
+// host UI or corrupting Windows scroll tiles.
+app.commandLine.appendSwitch('disable-features', 'AudioServiceOutOfProcess');
+app.commandLine.appendSwitch('disk-cache-size', '104857600');
+app.commandLine.appendSwitch('disable-gpu-process-crash-limit');
+app.commandLine.appendSwitch('js-flags', '--expose-gc --max-old-space-size=4096');
 const {installScreenSharing}=require('./screen-sharing.cjs');
 const path = require("node:path");
 const fs = require("node:fs");
+
+const logTime = () => new Date().toLocaleTimeString();
+
+// --- Unhandled Exceptions & Crash Diagnostics ---
+function appendCrashLog(kind, error) {
+  try {
+    const userData = (app && typeof app.getPath === 'function')
+      ? app.getPath('userData')
+      : (process.env.APPDATA ? path.join(process.env.APPDATA, 'Orvix') : path.join(__dirname, '..'));
+    const logDir = path.join(userData, 'logs');
+    if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+    const logFile = path.join(logDir, 'crash-diagnostics.log');
+    const timestamp = new Date().toISOString();
+    const message = error instanceof Error ? `${error.name}: ${error.message}\n${error.stack}` : String(error);
+    const entry = `[${timestamp}] [${kind}]\n${message}\n----------------------------------------\n`;
+    fs.appendFileSync(logFile, entry, 'utf8');
+  } catch (logErr) {
+    console.error('[Orvix] Could not write crash log:', logErr.message);
+  }
+}
+
+process.on('uncaughtException', (error) => {
+  console.error('[Orvix Critical] Uncaught Exception:', error);
+  appendCrashLog('UNCAUGHT_EXCEPTION', error);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Orvix Warning] Unhandled Promise Rejection:', reason);
+  appendCrashLog('UNHANDLED_REJECTION', reason);
+});
 const { spawn, execFile } = require("node:child_process");
 const { createTinyRuntime } = require('./tiny-runtime.cjs');
 const { handleTinyWindowClose,stopTinyRuntimeAndUnlock } = require('./tiny-window-lifecycle.cjs');
@@ -15,34 +54,47 @@ const { createAgentNotifications } = require('./agent-notifications.cjs');
 const { ensureWindowsNotificationShortcuts, ensureWindowsTaskbarShortcut, ensureWindowsNotificationAppRegistration, getNotificationAppUserModelId, getTaskbarAppUserModelId } = require('./windows-notification-shortcuts.cjs');
 const { createStartupSettings } = require('./startup-settings.cjs');
 const { createDesktopBar } = require('./desktop-bar.cjs');
+const { createPetSettings } = require('./pet-settings.cjs');
+const { createPcMonitorSettings } = require('./pc-monitor-settings.cjs');
 let desktopBar = null, desktopBarQuitPromise = null, desktopBarQuitComplete = false;
-const { createCredentials } = require("./agent/credentials.cjs");
+let petSettings = null;
+let pcMonitorSettings = null;
+const { createCredentials, readEnvValue } = require("./agent/credentials.cjs");
 const { configureKiloCatalog, refreshKiloCatalog } = require('./agent/kilo-catalog.cjs');
-const { refreshAntigravityCatalog, getAntigravityStatus, startAntigravityServer, stopAntigravityServer } = require('./agent/antigravity-service.cjs');
 const { createOpenCodeWorkers } = require('./agent/opencode-workers.cjs');
 const { createOpenCodePreferences } = require('./agent/opencode-preferences.cjs');
-const { configureOpenCodeCatalog, getOpenCodeCatalog, refreshOpenCodeCatalog } = require('./agent/opencode-catalog.cjs');
+const { configureOpenCodeCatalog, getOpenCodeCatalog, refreshOpenCodeCatalog, openCodeModel } = require('./agent/opencode-catalog.cjs');
+const { configureOpenCodeGoCatalog, getOpenCodeGoCatalog, refreshOpenCodeGoCatalog, goCatalogFields } = require('./agent/opencode-go-catalog.cjs');
 const { configureOpenCodeModel } = require('./agent/opencode-model.cjs');
 const { loadOpenCodeEnv } = require("./agent/load-opencode-env.cjs");
 const { createAgentEngine } = require("./agent/engine.cjs");
 const { createTaskStore } = require("./agent/task-store.cjs");
-const { createLiveToken } = require("./live-auth.cjs");
+const { createLiveToken, warmLiveToken } = require("./live-auth.cjs");
 const { appendThinkingTrace } = require("./thinking-trace.cjs");
 const { loadLiveEnv } = require("./live-env.cjs");
 const { getWeather } = require("./weather.cjs");
 const { searchWeb, readSearchResultPage, configureSearchKeys } = require("./search.cjs");
 const { createSearchKeyStore } = require('./search-key-store.cjs');
+const { configureSearchProviders, getAgentProviderOrder, PROVIDER_ENV } = require('./search-providers.cjs');
+const { getUserProfile, saveUserProfile } = require('./agent/user-profile-store.cjs');
 const { createClass10Textbooks } = require("./textbooks.cjs");
 const { listDirectory, searchFiles, searchContent, readFile, writeFile } = require("./live-fs-tools.cjs");
 const { createFastExplorer, registerFastExplorerIpc } = require('./fast-explorer.cjs');
 const { manageClipboard } = require("./clipboard.cjs");
+const net = require("node:net");
 const { manageWindow, getForegroundHandle } = require("./window-control.cjs");
 const {createFastFiles,registerFastFilesIpc,guardedFileWindowAction}=require('./fast-files.cjs');
 const { windowActionResult } = require("./fast-windows.cjs");
 const { createYoutubeControl } = require("./youtube-control.cjs");
+const { createBrowserManager } = require('./browser/browser-manager.cjs');
+const { registerBrowserIpc } = require('./browser/browser-ipc.cjs');
 const { createFastWork } = require('./fast-work.cjs');
 const { createDesktopControl } = require('./desktop-control.cjs');
 const { createFastWorker } = require('./fast-worker.cjs');
+const { createSystemControl } = require('./system-control.cjs');
+const { createFastBackground } = require('./fast-background.cjs');
+const { createRemoteAccess, lanAddress } = require('./remote/remote-access.cjs');
+const { startMobilePreviewBridge } = require('./mobile-preview-bridge.cjs');
 const class10Textbooks = createClass10Textbooks({ userDataPath: () => app.getPath("userData") });
 
 const appId = "com.orvix.desktop";
@@ -52,34 +104,122 @@ const notificationAppUserModelId = getNotificationAppUserModelId(appId, app.isPa
 const windowAppUserModelId = getTaskbarAppUserModelId(appId, app.isPackaged);
 const toastActivatorClsid = '{4b0412c9-10f3-489a-a7b7-2ae842eeed7d}';
 let notificationShortcutRepairTimer = null;
+let notificationBrandingRegistered = false;
+function hasMatchingNotificationBrandingStamp(signature) {
+  try {
+    const stampPath = path.join(app.getPath('userData'), 'windows-notification-branding.json');
+    const saved = JSON.parse(fs.readFileSync(stampPath, 'utf8'));
+    return Boolean(
+      saved &&
+      saved.appUserModelId === signature.appUserModelId &&
+      saved.displayName === signature.displayName &&
+      saved.iconPath === signature.iconPath
+    );
+  } catch {
+    return false;
+  }
+}
+function writeNotificationBrandingStamp(signature) {
+  try {
+    const stampPath = path.join(app.getPath('userData'), 'windows-notification-branding.json');
+    fs.mkdirSync(path.dirname(stampPath), { recursive: true });
+    fs.writeFileSync(stampPath, JSON.stringify(signature));
+  } catch {}
+}
 function repairWindowsNotificationShortcut(registerBranding = false) {
-  const branding = registerBranding && !app.isPackaged
-    ? ensureWindowsNotificationAppRegistration({ appUserModelId: notificationAppUserModelId, displayName: 'Orvix', iconPath: notificationIdentityIconPath })
-    : { errors: [] };
+  const signature = { appUserModelId: notificationAppUserModelId, displayName: 'Orvix', iconPath: notificationIdentityIconPath };
+  let branding = { errors: [] };
+  if (registerBranding && !app.isPackaged && !notificationBrandingRegistered) {
+    if (hasMatchingNotificationBrandingStamp(signature)) {
+      notificationBrandingRegistered = true;
+    } else {
+      branding = ensureWindowsNotificationAppRegistration(signature);
+      if (!branding.errors.length) {
+        notificationBrandingRegistered = true;
+        writeNotificationBrandingStamp(signature);
+      }
+    }
+  }
   const shortcuts = ensureWindowsNotificationShortcuts({ app, shell, appUserModelId: notificationAppUserModelId,
     toastActivatorClsid, iconPath: desktopIconPath, development: !app.isPackaged,
-    entryPath: app.isPackaged ? undefined : path.join(app.getAppPath(), 'electron', 'main.cjs') });
+    entryPath: app.isPackaged ? undefined : path.join(app.getAppPath(), 'electron', 'main.cjs'), onlyIfChanged: true });
   const taskbarShortcut = ensureWindowsTaskbarShortcut({ app, shell, appUserModelId: windowAppUserModelId,
     iconPath: desktopIconPath, development: !app.isPackaged,
-    entryPath: app.isPackaged ? undefined : path.join(app.getAppPath(), 'electron', 'main.cjs') });
+    entryPath: app.isPackaged ? undefined : path.join(app.getAppPath(), 'electron', 'main.cjs'), onlyIfChanged: true });
   return { ...shortcuts, taskbarShortcut, errors: [...branding.errors, ...shortcuts.errors, ...taskbarShortcut.errors] };
 }
+let earlyShortcutHadErrors = false;
 // Register the branded shortcut before assigning the AUMID. Windows can cache
 // the first shortcut it finds for an identity, which is often Electron.lnk in dev.
 if (process.platform === 'win32') {
   try {
     const earlyShortcutResult = repairWindowsNotificationShortcut(true);
+    earlyShortcutHadErrors = earlyShortcutResult.errors.length > 0;
     if (earlyShortcutResult.errors.length) console.warn('[Notifications] Early Start Menu shortcut setup:', earlyShortcutResult.errors.join(' '));
   }
-  catch (error) { console.warn('[Notifications] Early Start Menu shortcut setup failed:', error.message); }
+  catch (error) { earlyShortcutHadErrors = true; console.warn('[Notifications] Early Start Menu shortcut setup failed:', error.message); }
 }
 const { createCompanionMemory, installCompanionMemory } = require('./companion-memory.cjs');
 const companionMemory = createCompanionMemory({ directory: app.getPath('userData'), safeStorage });
 installCompanionMemory({ ipcMain, getMainWindow: () => mainWindow, store: companionMemory });
-const sessionSafety = require('./session-safety.cjs').installSessionSafety({powerMonitor,getMainWindow:()=>mainWindow});
+function compactIdleMemory() {
+  try {
+    if (typeof global.gc === 'function') {
+      global.gc();
+    }
+  } catch {}
+}
+
+const sessionSafety = require('./session-safety.cjs').installSessionSafety({
+  powerMonitor,
+  getMainWindow: () => mainWindow,
+  onLock: () => {
+    stopDesktopActivityMonitor();
+    compactIdleMemory();
+  },
+  onUnlock: () => {
+    if (petWindow && !petWindow.isDestroyed()) startDesktopActivityMonitor();
+  },
+  onSuspend: () => {
+    stopDesktopActivityMonitor();
+    compactIdleMemory();
+  },
+  onResume: () => {
+    if (petWindow && !petWindow.isDestroyed()) startDesktopActivityMonitor();
+  },
+});
 app.whenReady().then(()=>sessionSafety.start());
 app.on('will-quit',()=>sessionSafety.stop());
 app.on('will-quit', () => companionMemory.close());
+const { installWhatsAppService, stopWhatsAppService, checkWhatsAppHealth } = require('./whatsapp-service.cjs');
+installWhatsAppService({ ipcMain, app, getMainWindow: () => mainWindow });
+const { installVoiceService, stopVoiceService, checkVoiceHealth } = require('./voice-service.cjs');
+installVoiceService({ ipcMain, getMainWindow: () => mainWindow });
+
+ipcMain.handle('orvix:daemons-status', async () => {
+  const [waHealth, voiceHealth] = await Promise.all([
+    checkWhatsAppHealth(600).catch(() => ({ ok: false })),
+    checkVoiceHealth(600).catch(() => ({ ok: false })),
+  ]);
+  return {
+    agent: {
+      running: agentEngine ? true : false,
+      hasRunningTasks: agentEngine ? agentEngine.hasRunningTasks() : false,
+      port: null,
+      isServerRunning: false,
+    },
+    whatsapp: {
+      running: waHealth.ok,
+      port: 3001,
+      details: waHealth.data || null,
+    },
+    voice: {
+      running: voiceHealth.ok,
+      port: 49493,
+      details: voiceHealth.data || null,
+    },
+  };
+});
 loadOpenCodeEnv(path.join(__dirname, ".."));
 loadLiveEnv(path.join(__dirname, ".."));
 app.setAppUserModelId(notificationAppUserModelId);
@@ -94,20 +234,35 @@ const PET_WINDOW_HEIGHT = 430;
 const PET_LEFT = 92;
 const PET_TOP = 184;
 let mainWindow = null;
+let browserManager = null;
+registerBrowserIpc({
+  ipcMain,
+  getMainWindow: () => mainWindow,
+  getManager: () => browserManager,
+});
 const desktopControl = createDesktopControl();
 const fastWork = createFastWork({
   groundingReviewer: require('./fast-grounding.cjs').createGroundingReviewer(),
   settingsFile: path.join(app.getPath('userData'), 'fast-work-settings.json'),
   browser: { observe: (input, signal) => fastBrowserRequest('observe', input, signal),
     act: (input, signal) => fastBrowserRequest('act', input, signal), cancel: ids => youtubeControl?.cancelBrowser(ids) },
-  desktop: { observe: (input, signal) => withPcMonitorLease(() => desktopControl.observe(input, signal)),
-    act: (input, signal) => withPcMonitorLease(() => desktopControl.act(input, signal)), cancel: ids => desktopControl.cancel(ids) },
-  windows: { observe: (input, signal) => withPcMonitorLease(() => desktopControl.observe(input, signal)), act: async input => { const result = await guardedFileWindowAction(fastFiles,input,manageWindow); if (typeof result.verified !== 'boolean' && !result.completionUnknown && result.action === 'focus' && result.ok) result.verified = await getForegroundHandle() === result.handle; return windowActionResult(result); } },
-  emit: event => { workflowAdapters?.workEvent(event); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:fast-work-event', event); },
+  desktop: { observe: (input, signal) => withDesktopLease(() => desktopControl.observe(input, signal)),
+    act: (input, signal) => withDesktopLease(() => desktopControl.act(input, signal)), cancel: ids => desktopControl.cancel(ids) },
+  windows: { observe: (input, signal) => withDesktopLease(() => desktopControl.observe(input, signal)), act: async input => { const result = await guardedFileWindowAction(fastFiles,input,manageWindow); if (typeof result.verified !== 'boolean' && !result.completionUnknown && result.action === 'focus' && result.ok) result.verified = await getForegroundHandle() === result.handle; return windowActionResult(result); } },
+  emit: event => { fastBackground?.handleFastWorkEvent(event); workflowAdapters?.workEvent(event); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:fast-work-event', event); },
   workflowAuthorize: input => workflowAdapters?.authorizeWork(input),
   metrics: event => console.log('[Orvix Fast work]', JSON.stringify(event)),
 });
 const fastWorker = createFastWorker(fastWork, { onMetric: event => console.log('[Orvix Fast worker]', JSON.stringify(event)) });
+const systemControl = createSystemControl({
+  shell,
+  getSnapshot: () => getPcSnapshotWithWait(1200).catch(() => null),
+  emitApproval: event => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isCrashed()) {
+      mainWindow.webContents.send('orvix:fast-work-event', event);
+    }
+  },
+});
 async function fastBrowserRequest(kind, input, signal) {
   if (signal?.aborted) return { status: 'cancelled' };
   const cancel = () => youtubeControl?.cancelBrowser([input.requestId]);
@@ -148,6 +303,7 @@ let petInteractive = false;
 let credentials = null;
 let searchKeys = null;
 let agentEngine = null;
+let fastBackground = null;
 let openCodeHeadless = null;
 let openCodePreferences = null;
 let openCodeKeepAlive = false;
@@ -162,6 +318,8 @@ let tinySensors = null;
 let notifications = null;
 let agentNotifications = null;
 let startupSettings = null;
+let remoteAccess = null;
+let mobilePreviewBridge = null;
 function refreshTinySensors() {
   const pending = tinySensors?.refresh();
   if (pending?.catch) void pending.catch(error => console.error('[Tiny Agents] Sensor refresh failed:', error.message));
@@ -177,6 +335,7 @@ let pcStatePoll = null;
 const liveVoiceProfiles = new Set();
 let tray = null;
 let allowQuit = false;
+let closingAnimationReady = false;
 const launchHidden = process.argv.includes("--hidden");
 if (!ownsInstance) {
   console.log("[Orvix] An Orvix window is already open; focusing it instead");
@@ -192,6 +351,8 @@ function createWindow(showOnReady = !launchHidden) {
     minHeight: 560,
     center: true,
     frame: false,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: false,
     show: false,
     backgroundColor: "#0d0d0d",
     icon: desktopIconPath,
@@ -200,11 +361,18 @@ function createWindow(showOnReady = !launchHidden) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      backgroundThrottling: true,
+      backgroundThrottling: false,
     },
   });
 
   mainWindow = window;
+  try { browserManager?.destroy(); } catch {}
+  browserManager = createBrowserManager({
+    window,
+    onState: value => {
+      if (!window.isDestroyed()) window.webContents.send('orvix:browser-state', value);
+    },
+  });
   if (process.platform === 'win32') {
     window.setAppDetails({
       appId: windowAppUserModelId,
@@ -214,15 +382,93 @@ function createWindow(showOnReady = !launchHidden) {
       relaunchDisplayName: 'Orvix',
     });
   }
-  window.on('focus', () => window.flashFrame(false));
+  const notifyWindowRestored = () => {
+    if (window && !window.isDestroyed()) {
+      window.webContents.send('orvix:window-restored');
+    }
+  };
+  window.on('focus', () => { cancelIdleMemoryCompaction(); window.flashFrame(false); notifyWindowRestored(); });
+  const notifyMaximize = (isMax) => {
+    if (!window.isDestroyed()) {
+      window.webContents.send('orvix:maximize-changed', isMax);
+    }
+  };
+  window.on('maximize', () => notifyMaximize(true));
+  window.on('unmaximize', () => notifyMaximize(false));
   window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) clearLiveVoiceRefresh(); });
-  window.on('closed', () => { clearLiveVoiceRefresh(); });
-  window.webContents.on('render-process-gone', () => { clearLiveVoiceRefresh(); });
-  window.once("ready-to-show", () => { if (showOnReady) window.show(); });
+  window.on('closed', () => {
+    clearLiveVoiceRefresh();
+    try { browserManager?.destroy(); } catch {}
+    browserManager = null;
+  });
+  window.webContents.on('render-process-gone', (_event, details) => {
+    clearLiveVoiceRefresh();
+    try { browserManager?.setVisible({ visible: false }); } catch {}
+    const reason = details?.reason || 'unknown';
+    const exitCode = details?.exitCode;
+    console.error(`[Orvix] Renderer process gone (${reason}, exit code ${exitCode})`);
+    appendCrashLog('RENDERER_PROCESS_GONE', new Error(`Renderer gone: reason=${reason}, exitCode=${exitCode}`));
+    const isAgentActive = Boolean(agentEngine?.hasRunningTasks?.());
+    if (['crashed', 'oom', 'abnormal-exit', 'killed'].includes(reason) || isAgentActive) {
+      console.warn(`[Orvix] Attempting renderer recovery after crash (agent active: ${isAgentActive})...`);
+      setTimeout(() => {
+        try {
+          if (window && !window.isDestroyed()) {
+            window.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+          } else if (isAgentActive && (!mainWindow || mainWindow.isDestroyed())) {
+            createMainWindow(true);
+          }
+        } catch (reloadErr) {
+          console.error('[Orvix] Could not reload renderer after crash:', reloadErr.message);
+        }
+      }, 350);
+    }
+  });
+  window.once("ready-to-show", () => {
+    syncMainBackgroundThrottling();
+    if (showOnReady) window.show();
+  });
   const replayTinyState = () => { if (tinyAgents) window.webContents.send('orvix:tiny-agent-event', { kind: 'sync', listing: tinyAgents.list() }); };
-  window.on("show", () => { createPetWindow(); replayTinyState(); });
-  window.on('restore', replayTinyState);
+  window.on("show", () => {
+    closingAnimationReady = false;
+    cancelIdleMemoryCompaction();
+    syncMainBackgroundThrottling();
+    try { browserManager?.setHostSuppressed?.(false); } catch {}
+    if (petSettings ? petSettings.isEnabled() : true) createPetWindow();
+    replayTinyState();
+  });
+  window.on('minimize', () => {
+    syncMainBackgroundThrottling();
+    scheduleIdleMemoryCompaction();
+    try { browserManager?.setVisible?.({ visible: false }); } catch {}
+  });
+  window.on('hide', () => {
+    syncMainBackgroundThrottling();
+    scheduleIdleMemoryCompaction();
+    try { browserManager?.setVisible?.({ visible: false }); } catch {}
+  });
+  window.on('restore', () => {
+    cancelIdleMemoryCompaction();
+    syncMainBackgroundThrottling();
+    try { browserManager?.setHostSuppressed?.(false); } catch {}
+    replayTinyState();
+    notifyWindowRestored();
+  });
   window.on("close", event => {
+    try { browserManager?.setHostSuppressed?.(true); } catch {}
+    if (!allowQuit && !closingAnimationReady) {
+      event.preventDefault();
+      if (window && !window.isDestroyed()) {
+        window.webContents.send('orvix:close-requested');
+        setTimeout(() => {
+          if (!closingAnimationReady && window && !window.isDestroyed()) {
+            closingAnimationReady = true;
+            window.close();
+          }
+        }, 3500);
+      }
+      return;
+    }
     handleTinyWindowClose(event,{allowQuit,control:tinyRuntime?.health().control,
       stopVoice:()=>window.webContents.send('orvix:window-backgrounded'),
       hide:()=>{window.hide();closePetWindow();refreshTray();},quit:()=>app.quit(),
@@ -300,25 +546,40 @@ function createPetWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: true,
     },
   });
   petWindow.setAlwaysOnTop(true, "screen-saver");
   if(petCaptureExcluded)petWindow.setContentProtection(true);
   petWindow.setIgnoreMouseEvents(true, { forward: true });
   petWindow.once("ready-to-show", () => {
-    if (petWindow && !petWindow.isDestroyed()) petWindow.showInactive();
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.showInactive();
+      startDesktopActivityMonitor();
+    }
+  });
+  petWindow.on("show", () => {
+    if (petWindow && !petWindow.isDestroyed()) startDesktopActivityMonitor();
+  });
+  petWindow.on("hide", () => {
+    stopDesktopActivityMonitor();
   });
   petWindow.on("closed", () => {
+    stopDesktopActivityMonitor();
     petWindow = null;
     petInteractive = false;
   });
   petWindow.loadFile(path.join(__dirname, "..", "dist", "pet.html"));
   petWindow.webContents.once("did-finish-load", () => {
-    if (petWindow && !petWindow.isDestroyed()) petWindow.webContents.send("orvix:pet-output", petOutputState);
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.webContents.send("orvix:pet-output", petOutputState);
+      petWindow.webContents.send("orvix:pet-agent-running", isAnyAgentRunning());
+    }
   });
 }
 
 function closePetWindow() {
+  stopDesktopActivityMonitor();
   if (petWindow && !petWindow.isDestroyed()) petWindow.close();
   petWindow = null;
   petInteractive = false;
@@ -360,17 +621,46 @@ function notifyTinyAgent(title, body, meta) {
   return notifications.notify(title, body, meta);
 }
 
+let wasSystemIdle = false;
+let memoryCompactedInIdle = false;
+
 function startDesktopActivityMonitor() {
   if (activityTimer) clearInterval(activityTimer);
   activityTimer = setInterval(() => {
     if (!petWindow || petWindow.isDestroyed() || petWindow.webContents.isLoading()) return;
-    if (powerMonitor.getSystemIdleTime() < 1) {
-      petWindow.webContents.send("orvix:desktop-activity");
+    try {
+      if (typeof petWindow.isVisible === 'function' && !petWindow.isVisible()) return;
+    } catch {}
+    const idleTime = powerMonitor.getSystemIdleTime();
+    if (idleTime < 2) {
+      memoryCompactedInIdle = false;
+      if (wasSystemIdle) {
+        wasSystemIdle = false;
+        petWindow.webContents.send("orvix:desktop-activity");
+      }
+    } else {
+      wasSystemIdle = true;
+      if (idleTime >= 30 && !memoryCompactedInIdle) {
+        memoryCompactedInIdle = true;
+        compactIdleMemory();
+      }
     }
   }, 1000);
+  activityTimer.unref?.();
+}
+
+function stopDesktopActivityMonitor() {
+  if (activityTimer) {
+    clearInterval(activityTimer);
+    activityTimer = null;
+  }
 }
 
 ipcMain.handle("orvix:minimize", event => BrowserWindow.fromWebContents(event.sender)?.minimize());
+ipcMain.handle("orvix:is-maximized", event => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  return window ? window.isMaximized() : false;
+});
 ipcMain.handle("orvix:toggle-maximize", event => {
   const window = BrowserWindow.fromWebContents(event.sender);
   if (!window) return false;
@@ -378,6 +668,13 @@ ipcMain.handle("orvix:toggle-maximize", event => {
   return window.isMaximized();
 });
 ipcMain.handle("orvix:close", event => BrowserWindow.fromWebContents(event.sender)?.close());
+ipcMain.handle("orvix:confirm-close", event => {
+  closingAnimationReady = true;
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win && !win.isDestroyed()) {
+    win.close();
+  }
+});
 ipcMain.handle("orvix:pet-screen-bounds", event => {
   if (!petWindow || event.sender !== petWindow.webContents) return null;
   return getPetArea();
@@ -396,11 +693,55 @@ ipcMain.on("orvix:pet-interactive", (event, interactive) => {
   petWindow.setIgnoreMouseEvents(!next, { forward: true });
 });
 ipcMain.on("orvix:pet-close", event => {
-  if (petWindow && event.sender === petWindow.webContents) closePetWindow();
+  if (petWindow && event.sender === petWindow.webContents) { closePetWindow(); void petSettings?.setEnabled?.(false).catch(() => {}); }
 });
 function requireMainWindow(event) {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) throw new Error("Unavailable from this window.");
 }
+
+function getRemoteAccess() {
+  if (!remoteAccess) remoteAccess = createRemoteAccess({
+    app,
+    safeStorage,
+    logger: console,
+    allowLan: true,
+    agent: {
+      getEngine: () => agentEngine,
+      getTaskStore: () => taskStore,
+      runAgent: input => runAgentRequest(input, { source: 'remote' }),
+    },
+  });
+  return remoteAccess;
+}
+
+ipcMain.handle('orvix:remote-status', event => {
+  requireMainWindow(event);
+  return getRemoteAccess().status();
+});
+ipcMain.handle('orvix:mobile-live-info', event => {
+  requireMainWindow(event);
+  return {
+    host: lanAddress(),
+    port: 8082,
+    version: '20261118-1',
+  };
+});
+ipcMain.handle('orvix:remote-enable', async event => {
+  requireMainWindow(event);
+  return getRemoteAccess().enable();
+});
+ipcMain.handle('orvix:remote-disable', async event => {
+  requireMainWindow(event);
+  return getRemoteAccess().disable();
+});
+ipcMain.handle('orvix:remote-pair', event => {
+  requireMainWindow(event);
+  return getRemoteAccess().createPairing();
+});
+ipcMain.handle('orvix:remote-revoke-all', event => {
+  requireMainWindow(event);
+  return getRemoteAccess().revokeAll();
+});
 ipcMain.on("orvix:pet-output-update", (event, value) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return;
   if (event.senderFrame !== mainWindow.webContents.mainFrame) return;
@@ -415,16 +756,78 @@ ipcMain.on("orvix:pet-output-ready", event => {
     event.sender.send("orvix:pet-output", petOutputState);
   }
 });
+let idleCompactionTimer = null;
+function cancelIdleMemoryCompaction() {
+  if (idleCompactionTimer) {
+    clearTimeout(idleCompactionTimer);
+    idleCompactionTimer = null;
+  }
+}
+function scheduleIdleMemoryCompaction(delayMs = 20000) {
+  cancelIdleMemoryCompaction();
+  if (isAnyAgentRunning() || liveVoiceProfiles.size > 0) return;
+  idleCompactionTimer = setTimeout(() => {
+    idleCompactionTimer = null;
+    if (!isAnyAgentRunning() && liveVoiceProfiles.size === 0) compactIdleMemory();
+  }, delayMs);
+  idleCompactionTimer.unref?.();
+}
+function isAnyAgentRunning() {
+  return activeAgentRunRequests > 0 || Boolean(agentEngine?.hasRunningTasks?.());
+}
+function syncMainBackgroundThrottling() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const keepActive = isAnyAgentRunning() || liveVoiceProfiles.size > 0;
+  if (keepActive) cancelIdleMemoryCompaction();
+  mainWindow.webContents.setBackgroundThrottling(!keepActive);
+}
+function syncPetAgentState() {
+  syncMainBackgroundThrottling();
+  if (petWindow && !petWindow.isDestroyed() && !petWindow.webContents.isLoading()) {
+    petWindow.webContents.send("orvix:pet-agent-running", isAnyAgentRunning());
+  }
+}
+ipcMain.handle("orvix:pet-get-agent-running", () => isAnyAgentRunning());
+// Sampling temperature for the OpenCode build agent: undefined = worker default,
+// null = omit (provider defaults), number 0-1 = explicit setting.
+function normalizeAgentTemperature(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) throw new Error('Model temperature must be a number from 0 to 1.');
+  return Math.round(parsed * 100) / 100;
+}
   ipcMain.handle("orvix:opencode-status", event => { requireMainWindow(event); return credentials.status(); });
   ipcMain.handle('orvix:agent-workers', event => { requireMainWindow(event); return openCodeHeadless?.status() ?? { running: false, keepAlive: openCodeKeepAlive, workers: {} }; });
-ipcMain.handle('orvix:agent-worker-prepare', async (event, taskId, directory, modelId) => {
+ipcMain.handle('orvix:agent-worker-prepare', async (event, taskId, directory, modelId, buildTemperature) => {
   requireMainWindow(event);
   if (directory !== undefined) {
     if (typeof directory !== 'string') throw new Error('Invalid OpenCode preparation folder.');
     agentEngine.workspaces.assert(taskId, directory);
   }
   if (modelId !== undefined && (typeof modelId !== 'string' || !/^opencode\/[\w.-]{1,150}$/.test(modelId))) throw new Error('Invalid OpenCode preparation model.');
-  if (openCodeKeepAlive) await openCodeHeadless?.connectTask(taskId, undefined, directory, modelId);
+  const temperature = normalizeAgentTemperature(buildTemperature);
+  if (openCodeKeepAlive) await openCodeHeadless?.connectTask(taskId, undefined, directory, modelId, temperature).catch(err => {
+    console.warn('[Orvix] Agent worker prepare failed or deferred:', err.message);
+  });
+});
+ipcMain.handle('orvix:agent-worker-restart', async (event, taskId, directory, modelId, buildTemperature) => {
+  requireMainWindow(event);
+  const targetTaskId = taskId || undefined;
+  let targetDirectory = directory;
+  if (!targetDirectory && targetTaskId) {
+    try {
+      targetDirectory = agentEngine.workspaces.list(targetTaskId)?.at(-1);
+    } catch {}
+  }
+  if (targetDirectory !== undefined) {
+    if (typeof targetDirectory !== 'string') throw new Error('Invalid OpenCode preparation folder.');
+    if (targetTaskId) agentEngine.workspaces.assert(targetTaskId, targetDirectory);
+  }
+  if (modelId !== undefined && (typeof modelId !== 'string' || !/^opencode\/[\w.-]{1,150}$/.test(modelId))) throw new Error('Invalid OpenCode preparation model.');
+  const restartTemperature = normalizeAgentTemperature(buildTemperature);
+  await openCodeHeadless?.restartTask(targetTaskId, undefined, targetDirectory, modelId, restartTemperature);
+  return openCodeHeadless?.status() ?? { running: false, keepAlive: openCodeKeepAlive, workers: {} };
 });
 ipcMain.handle('orvix:opencode-keepalive', async (event, value, taskId) => {
   requireMainWindow(event);
@@ -437,15 +840,15 @@ ipcMain.handle('orvix:opencode-keepalive', async (event, value, taskId) => {
 });
 ipcMain.handle('orvix:opencode-models', async (event, force) => {
   requireMainWindow(event);
+  // The Go list is read straight from its public JSON endpoint, so a Go refresh
+  // never waits for the OpenCode headless runtime or starts it.
+  const goCatalog = await refreshOpenCodeGoCatalog(force === true);
   const catalog = force === true ? await refreshOpenCodeCatalog(true) : getOpenCodeCatalog();
-  if (force === true && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:opencode-catalog', catalog);
-  return catalog;
+  const payload = { ...catalog, ...goCatalogFields(goCatalog) };
+  if (force === true && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:opencode-catalog', payload);
+  return payload;
 });
 ipcMain.handle('orvix:kilo-models', (event, force) => { requireMainWindow(event); return refreshKiloCatalog(force === true); });
-ipcMain.handle('orvix:antigravity-models', (event, force) => { requireMainWindow(event); return refreshAntigravityCatalog(force === true); });
-ipcMain.handle('orvix:antigravity-status', event => { requireMainWindow(event); return getAntigravityStatus(); });
-ipcMain.handle('orvix:antigravity-start', event => { requireMainWindow(event); return startAntigravityServer(); });
-ipcMain.handle('orvix:antigravity-stop', event => { requireMainWindow(event); return stopAntigravityServer(); });
 ipcMain.handle("orvix:live-token", (event, profile, depth, recovery) => { requireMainWindow(event); return createLiveToken(profile, depth, recovery); });
 ipcMain.on("orvix:voice-refresh", (event, profile, active) => {
   requireMainWindow(event);
@@ -457,6 +860,8 @@ ipcMain.on("orvix:voice-refresh", (event, profile, active) => {
   setLiveVoiceRefresh(liveVoiceProfiles.size > 0);
 });
 ipcMain.handle("orvix:weather", (event, input) => { requireMainWindow(event); return getWeather(input); });
+ipcMain.handle("orvix:profile-get", event => { requireMainWindow(event); return getUserProfile(app.getPath('userData')); });
+ipcMain.handle("orvix:profile-save", (event, profile) => { requireMainWindow(event); return saveUserProfile(app.getPath('userData'), profile); });
 const fastReadRequests = new Map();
 async function runCancelableRead(event,input,run){
   requireMainWindow(event);
@@ -515,6 +920,28 @@ ipcMain.handle('orvix:desktop-bar-set', (event, enabled) => {
   if (!desktopBar) throw new Error('Desktop top bar settings are not ready yet.');
   return desktopBar.setEnabled(enabled);
 });
+ipcMain.handle('orvix:pet-settings-state', event => {
+  requireMainWindow(event);
+  if (event.senderFrame !== event.sender.mainFrame) throw new Error('Unavailable from this frame.');
+  return petSettings?.getState() ?? { supported: process.platform === 'win32', enabled: true, status: 'on' };
+});
+ipcMain.handle('orvix:pet-settings-set', (event, enabled) => {
+  requireMainWindow(event);
+  if (event.senderFrame !== event.sender.mainFrame) throw new Error('Unavailable from this frame.');
+  if (!petSettings) throw new Error('Pet settings are not ready yet.');
+  return petSettings.setEnabled(enabled);
+});
+ipcMain.handle('orvix:pc-monitor-settings-state', event => {
+  requireMainWindow(event);
+  if (event.senderFrame !== event.sender.mainFrame) throw new Error('Unavailable from this frame.');
+  return pcMonitorSettings?.getState() ?? { supported: process.platform === 'win32', enabled: true, status: 'on' };
+});
+ipcMain.handle('orvix:pc-monitor-settings-set', (event, enabled) => {
+  requireMainWindow(event);
+  if (event.senderFrame !== event.sender.mainFrame) throw new Error('Unavailable from this frame.');
+  if (!pcMonitorSettings) throw new Error('PC monitor settings are not ready yet.');
+  return pcMonitorSettings.setEnabled(enabled);
+});
 ipcMain.handle('orvix:startup-settings-set', (event, enabled) => {
   requireMainWindow(event);
   if (typeof enabled !== 'boolean') throw new Error('Choose whether Orvix should start at sign-in.');
@@ -545,6 +972,30 @@ ipcMain.handle('orvix:fast-execute', async (event, taskId, kind, input) => {
   return result;
 });
 ipcMain.on('orvix:fast-cancel', (event, taskId) => { requireMainWindow(event); fastWork.cancel(taskId); fastWorker.cancel(taskId); });
+ipcMain.handle('orvix:system-control', async (event, input) => {
+  requireMainWindow(event);
+  return systemControl.execute(input || {});
+});
+ipcMain.handle('orvix:fast-background-start', async (event, input) => {
+  requireMainWindow(event);
+  if (!fastBackground) return { status: 'unavailable', message: 'Background coordinator is still starting.' };
+  return fastBackground.start(input || {});
+});
+ipcMain.handle('orvix:fast-background-status', async (event, jobId) => {
+  requireMainWindow(event);
+  if (!fastBackground) return { status: 'ok', jobs: [] };
+  return fastBackground.status(jobId);
+});
+ipcMain.handle('orvix:fast-background-steer', async (event, jobId, instruction) => {
+  requireMainWindow(event);
+  if (!fastBackground) return { status: 'unavailable', message: 'Background coordinator is unavailable.' };
+  return fastBackground.steer(jobId, instruction);
+});
+ipcMain.handle('orvix:fast-background-cancel', async (event, jobId) => {
+  requireMainWindow(event);
+  if (!fastBackground) return { status: 'unavailable', message: 'Background coordinator is unavailable.' };
+  return fastBackground.cancel(jobId);
+});
 let simpleFastApprovalQueue = false;
 ipcMain.handle('orvix:fast-approval-queue', (event, enabled) => {
   requireMainWindow(event); simpleFastApprovalQueue = enabled === true;
@@ -553,7 +1004,9 @@ ipcMain.handle('orvix:fast-resume-approved', (event, id) => {
   requireMainWindow(event); return fastWork.resumeApproval(id);
 });
 ipcMain.handle('orvix:fast-approve', async (event, id, accepted) => {
-  requireMainWindow(event); const found = fastWork.decide(id, accepted === true);
+  requireMainWindow(event);
+  if (systemControl.hasApproval(id)) return Boolean(await systemControl.resolveApproval(id, accepted === true));
+  const found = fastWork.decide(id, accepted === true);
   if (found && accepted === true && !simpleFastApprovalQueue) await fastWork.resumeApproval(id);
   return found;
 });
@@ -561,8 +1014,12 @@ ipcMain.handle('orvix:fast-approve', async (event, id, accepted) => {
 let pcMonitorProcess = null;
 let pcHealthTimer = null;
 let pcMonitorLeases = 0;
+let desktopLeaseRelease = null;
+let desktopLeaseTimer = null;
+const DESKTOP_SESSION_HOLD_MS = 15 * 60 * 1000;
 
 function pcMonitorIsRequired() {
+  if (pcMonitorSettings && !pcMonitorSettings.isEnabled()) return false;
   return liveVoiceProfiles.size > 0 || pcMonitorLeases > 0;
 }
 
@@ -639,6 +1096,9 @@ function syncPcMonitorLifecycle() {
   if (!pcHealthTimer) {
     pcHealthTimer = setInterval(() => {
       if (!pcMonitorIsRequired()) { syncPcMonitorLifecycle(); return; }
+      // Desktop refs are tied to this process session. Do not recycle the
+      // companion while a control observation is still being acted on.
+      if (pcMonitorLeases > 0) return;
       const root = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Local");
       const stateFile = path.join(root, "PCMonitorTest", "current-state.json");
       let fresh = false;
@@ -666,13 +1126,89 @@ function acquirePcMonitorLease() {
   };
 }
 
+function waitForPcMonitorReady(maxWaitMs = 3000) {
+  if (!pcMonitorIsRequired()) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const deadline = Date.now() + maxWaitMs;
+    const probe = () => {
+      const socket = net.connect({ host: "127.0.0.1", port: 49491 });
+      let settled = false;
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        try { socket.destroy(); } catch {}
+        resolve(value);
+      };
+      socket.setTimeout(250);
+      socket.once("connect", () => finish(true));
+      socket.once("timeout", () => {
+        try { socket.destroy(); } catch {}
+        if (Date.now() < deadline) setTimeout(probe, 100);
+        else finish(false);
+      });
+      socket.once("error", () => {
+        try { socket.destroy(); } catch {}
+        if (Date.now() < deadline) setTimeout(probe, 100);
+        else finish(false);
+      });
+    };
+    probe();
+  });
+}
+
 async function withPcMonitorLease(operation) {
   const release = acquirePcMonitorLease();
-  try { return await operation(); }
-  finally { release(); }
+  try {
+    // The first desktop call starts the companion process. Wait for its local
+    // listener so the request is not rejected during the startup window.
+    await waitForPcMonitorReady();
+    return await operation();
+  } finally { release(); }
+}
+
+function pcMonitorDisabledResult() {
+  return {
+    status: "unavailable",
+    completionUnknown: false,
+    code: "pc_monitor_disabled",
+    message: "PC Monitor is turned off. Enable Settings > PC sensor monitor to use desktop control, then retry.",
+    settings: pcMonitorSettings?.getState?.() ?? { supported: process.platform === "win32", enabled: false, status: "off" },
+  };
+}
+
+function releaseDesktopLease() {
+  if (desktopLeaseTimer) {
+    clearTimeout(desktopLeaseTimer);
+    desktopLeaseTimer = null;
+  }
+  const release = desktopLeaseRelease;
+  desktopLeaseRelease = null;
+  if (release) release();
+}
+
+function holdDesktopLease() {
+  // Observe and act must hit the same companion process because control refs
+  // are scoped to its session and generation. Keep a lease between calls long
+  // enough for an approval prompt or a short user pause.
+  if (!desktopLeaseRelease) desktopLeaseRelease = acquirePcMonitorLease();
+  if (desktopLeaseTimer) clearTimeout(desktopLeaseTimer);
+  desktopLeaseTimer = setTimeout(() => {
+    desktopLeaseTimer = null;
+    const release = desktopLeaseRelease;
+    desktopLeaseRelease = null;
+    if (release) release();
+  }, DESKTOP_SESSION_HOLD_MS);
+  desktopLeaseTimer.unref?.();
+}
+
+async function withDesktopLease(operation) {
+  if (pcMonitorSettings && !pcMonitorSettings.isEnabled()) return pcMonitorDisabledResult();
+  holdDesktopLease();
+  return withPcMonitorLease(operation);
 }
 
 function readPcState() {
+  if (pcMonitorSettings && !pcMonitorSettings.isEnabled()) return null;
   try {
     const localAppData = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Local");
     const stateFile = path.join(localAppData, "PCMonitorTest", "current-state.json");
@@ -688,6 +1224,7 @@ function readPcState() {
 }
 
 async function getPcSnapshotWithWait(maxWaitMs = 1500) {
+  if (pcMonitorSettings && !pcMonitorSettings.isEnabled()) return null;
   const release = acquirePcMonitorLease();
   try {
     const localAppData = process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || "", "AppData", "Local");
@@ -754,9 +1291,7 @@ function startPcStateWatcher() {
 }
 
 function setLiveVoiceRefresh(active) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.setBackgroundThrottling(!active);
-  }
+  syncMainBackgroundThrottling();
   syncPcMonitorLifecycle();
   tinyAgents?.setVoiceActive(active);
   tinyWorkflows?.setVoiceActive(active);
@@ -823,14 +1358,42 @@ function terminalSafeValue(value, key = "", depth = 0) {
 function logTerminalEvent(source, event, details) {
   const eventTime = typeof details?.at === "number" ? details.at : typeof details?.at === "string" ? Date.parse(details.at) : NaN;
   const time = new Date(Number.isFinite(eventTime) ? eventTime : Date.now()).toLocaleTimeString();
-  const safe = terminalSafeValue(details);
-  let serialized = safe && typeof safe === "object" && Object.keys(safe).length ? JSON.stringify(safe, null, 2) : "";
-  if (serialized.length > 24000) serialized = `${serialized.slice(0, 24000)}\n… [event details shortened]`;
-  const body = serialized ? `\n${serialized.split("\n").map(line => `  ${line}`).join("\n")}` : "";
-  console.log(`[${time}] [${source}] ${event}${body}`);
+  const closeDetail = details?.code !== undefined && details?.code !== null
+    ? `code ${details.code}${details.reason ? ` — ${String(details.reason)}` : ''}` : '';
+  const summary = details?.detail || details?.message || details?.name || details?.command || details?.phase || closeDetail || '';
+  const summaryPart = summary ? ` — ${String(summary).slice(0, 140)}` : '';
+  console.log(`[${time}] [${source}] ${event}${summaryPart}`);
 }
 
+ipcMain.handle("orvix:open-agent-voice-log", async event => {
+  requireMainWindow(event);
+  const logDir = path.join(app.getPath("userData"), "logs");
+  const logFile = path.join(logDir, "agent-voice.log");
+  try {
+    if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+    const target = fs.existsSync(logFile) ? logFile : logDir;
+    const error = await shell.openPath(target);
+    if (error) {
+      shell.showItemInFolder(target);
+      return { ok: true, path: target, revealed: true };
+    }
+    return { ok: true, path: target };
+  } catch (error) {
+    return { ok: false, error: error?.message || String(error) };
+  }
+});
+
 ipcMain.on("orvix:live-log", (_event, type, message, details) => {
+  if (typeof message === "string" && message.startsWith("[AgentVoice]")) {
+    try {
+      const logDir = path.join(app.getPath("userData"), "logs");
+      if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+      const suffix = details === undefined ? "" : ` ${JSON.stringify(terminalSafeValue(details))}`;
+      fs.appendFileSync(path.join(logDir, "agent-voice.log"), `[${new Date().toISOString()}] [${String(type).toUpperCase()}] ${message}${suffix}\n`, "utf8");
+    } catch (error) {
+      console.warn("[Orvix] Could not save Agent voice log:", error?.message || error);
+    }
+  }
   if (typeof message === "string" && message.startsWith("[ThinkingVoice trace] ")) {
     requireMainWindow(_event);
     const traceFile = path.join(app.getPath("userData"), "logs", "thinking-live.jsonl");
@@ -886,103 +1449,164 @@ ipcMain.on("orvix:live-log", (_event, type, message, details) => {
     else console.log(line);
   }
 });
-const agentProviderName = modelId => { const id = String(modelId ?? ''); if (id.startsWith('antigravity/')) return 'I/O'; if (id.startsWith('kilo/')) return 'Kilo'; const prefix = id.split('/')[0]; return ({ google: 'Google', groq: 'Groq', cerebras: 'Cerebras', nara: 'Nara', routeway: 'Routeway', requesty: 'Requesty', inception: 'Inception AI' })[prefix] ?? 'OpenCode'; };
+const agentProviderName = modelId => { const id = String(modelId ?? ''); if (id.startsWith('kilo/')) return 'Kilo'; if (id.startsWith('opencode-go/')) return 'OpenCode Go'; const prefix = id.split('/')[0]; return ({ google: 'Google', groq: 'Groq', cerebras: 'Cerebras', nara: 'Nara', routeway: 'Routeway', requesty: 'Requesty', inception: 'Inception AI' })[prefix] ?? 'OpenCode'; };
 ipcMain.handle("orvix:opencode-set-key", (event, tier, key) => { requireMainWindow(event); return credentials.setKey(tier, key); });
 ipcMain.handle('orvix:agent-provider-key-change', (event, tier, input) => { requireMainWindow(event); return credentials.changeApiKey(tier, input); });
-ipcMain.handle("orvix:agent-run", async (event, input) => {
+ipcMain.handle('orvix:promptalize', async (event, input) => {
   requireMainWindow(event);
+  try {
+    const { promptalize } = require('./agent/promptalize.cjs');
+    const streamId = String(input?.streamId || '');
+    return await promptalize({
+      prompt: input?.prompt,
+      modelId: input?.modelId,
+      variant: input?.variant,
+      credentials,
+      onDelta: delta => {
+        if (streamId && !event.sender.isDestroyed()) {
+          event.sender.send('orvix:promptalize-delta', { streamId, delta });
+        }
+      },
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.error(`[Orvix Promptalize Error] ${msg}`);
+    return { ok: false, error: msg };
+  }
+});
+async function runAgentRequest(input, { source = 'desktop' } = {}) {
   if (deletingAgentTasks.has(input?.taskId) || taskStore.isDeleted(input?.taskId)) return { ok: false, error: 'This chat is being deleted or has already been deleted. Start a new chat.' };
   activeAgentRunRequests++;
-  const time = new Date().toLocaleTimeString();
+  syncPetAgentState();
   try {
+    if (input?.modelId === 'opencode-go/deepseek-v4-flash' || String(input?.modelId ?? '').startsWith('antigravity/')) {
+      input.modelId = 'opencode-go/deepseek-v4.1-flash';
+    }
     if (agentPowerBlockerId === null) agentPowerBlockerId = powerSaveBlocker.start("prevent-app-suspension");
     const imageCount = Array.isArray(input?.images) ? input.images.length : 0;
-    console.log(`[${time}] [Orvix Agent TURN] Starting task ${String(input?.taskId ?? '').slice(0, 100)}${imageCount ? ` with ${imageCount} reference image(s)` : ''}`);
-    logTerminalEvent("Agent", "USER REQUEST", { taskId: input?.taskId, requestId: input?.requestId, text: String(input?.messages?.at?.(-1)?.content ?? input?.goal ?? "") });
+    console.log(`[${logTime()}] [Orvix Agent TURN] Starting task ${String(input?.taskId ?? '').slice(0, 100)}${imageCount ? ` with ${imageCount} reference image(s)` : ''}${source === 'remote' ? ' (remote)' : ''}`);
+    logTerminalEvent("Agent", "USER REQUEST", { taskId: input?.taskId, requestId: input?.requestId, text: String(input?.messages?.at?.(-1)?.content ?? input?.goal ?? ""), source });
     // Commit the request before starting: renderer history is normally debounced.
     if (input && [input.taskId, input.requestId].every(value => typeof value === 'string' && /^[\w-]{1,100}$/.test(value)) && Array.isArray(input.messages)) {
-      const saved = taskStore.read();
       const now = Date.now();
       const prompt = String(input.messages.at(-1)?.content ?? '').slice(0, 100000);
-      let task = saved.find(item => item.id === input.taskId);
-      if (!task) { task = { id: input.taskId, title: String(input.goal || prompt || 'Agent task').slice(0, 80), projectId: null, accessMode: input.accessMode, accessModeVersion: input.accessModeVersion, modelId: input.modelId, thinkingVariant: input.thinkingVariant, turns: [], updatedAt: now }; saved.push(task); }
-      let turn = task.turns.find(item => item.id === input.requestId);
-      // Keep review preference in the committed turn even if the renderer reloads.
-      if (!turn) { turn = { id: input.requestId, prompt, sentContent: prompt, attachments: input.images?.map(image => image.name) ?? [], provider: agentProviderName(input.modelId), modelId: input.modelId, thinkingVariant: input.thinkingVariant, accessMode: input.accessMode, specialty: input.specialty, createdAt: now }; task.turns.push(turn); }
-      if (!agentEngine.isRunning(input.taskId)) { turn.designProfile = input.designProfile ?? turn.designProfile ?? require('./agent/design-profile.cjs').resolveDesignProfile(undefined, input.designReviewMode ?? turn.designReviewMode); require('./agent/design-profile.cjs').resolveDesignProfile(turn.designProfile); input.designProfile = turn.designProfile; task.designProfile = turn.designProfile; turn.designReviewMode = input.designReviewMode ?? turn.designReviewMode ?? 'fast'; turn.provider = agentProviderName(input.modelId); turn.modelId = input.modelId; turn.thinkingVariant = input.thinkingVariant; task.modelId = input.modelId; task.thinkingVariant = input.thinkingVariant; turn.status = 'pending'; turn.runStartedAt = now; turn.completedAt = undefined; turn.error = undefined; task.updatedAt = now; taskStore.write(saved); }
+      taskStore.updateTask(input.taskId, existing => {
+        let task = existing ? { ...existing, turns: Array.isArray(existing.turns) ? [...existing.turns] : [] } : null;
+        if (!task) {
+          task = { id: input.taskId, title: String(input.goal || prompt || 'Agent task').slice(0, 80), projectId: null, accessMode: input.accessMode, accessModeVersion: input.accessModeVersion, modelId: input.modelId, thinkingVariant: input.thinkingVariant, turns: [], updatedAt: now };
+        }
+        let turnIndex = task.turns.findIndex(item => item.id === input.requestId);
+        let turn = turnIndex >= 0 ? { ...task.turns[turnIndex] } : null;
+        // Keep review preference in the committed turn even if the renderer reloads.
+        if (!turn) {
+          turn = { id: input.requestId, prompt, sentContent: prompt, attachments: input.images?.map(image => image.name) ?? [], provider: agentProviderName(input.modelId), modelId: input.modelId, thinkingVariant: input.thinkingVariant, accessMode: input.accessMode, specialty: input.specialty, createdAt: now };
+          task.turns.push(turn);
+        } else {
+          task.turns[turnIndex] = turn;
+        }
+        if (!agentEngine.isRunning(input.taskId)) {
+          const { normalizeOutputProfile, sanitizeOutputStylePrompt } = require('./agent/agent-guidance.cjs');
+          const { normalizeDesignPack } = require('./agent/design-language.cjs');
+          turn.designProfile = input.designProfile ?? turn.designProfile ?? require('./agent/design-profile.cjs').resolveDesignProfile(undefined, input.designReviewMode ?? turn.designReviewMode);
+          require('./agent/design-profile.cjs').resolveDesignProfile(turn.designProfile);
+          input.designProfile = turn.designProfile;
+          task.designProfile = turn.designProfile;
+          const resolvedDesignPack = normalizeDesignPack(input.designPack ?? turn.designPack ?? task.designPack);
+          turn.designPack = resolvedDesignPack;
+          input.designPack = resolvedDesignPack;
+          task.designPack = resolvedDesignPack;
+          turn.outputProfile = normalizeOutputProfile(input.outputProfile ?? turn.outputProfile ?? task.outputProfile);
+          turn.outputStylePrompt = sanitizeOutputStylePrompt(input.outputStylePrompt ?? turn.outputStylePrompt ?? task.outputStylePrompt ?? '');
+          input.outputProfile = turn.outputProfile;
+          input.outputStylePrompt = turn.outputStylePrompt;
+          task.outputProfile = turn.outputProfile;
+          task.outputStylePrompt = turn.outputStylePrompt;
+          turn.designReviewMode = input.designReviewMode ?? turn.designReviewMode ?? 'fast';
+          turn.provider = agentProviderName(input.modelId);
+          turn.modelId = input.modelId;
+          turn.thinkingVariant = input.thinkingVariant;
+          task.modelId = input.modelId;
+          task.thinkingVariant = input.thinkingVariant;
+          turn.status = 'pending';
+          turn.runStartedAt = now;
+          turn.completedAt = undefined;
+          turn.error = undefined;
+          task.updatedAt = now;
+        }
+        return task;
+      });
+      // Yield to let Electron's message pump process pending OS events and repaint
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    // Apply the requested sampling temperature and optional step limit to the
+    // task worker before running. Unsupported models keep provider defaults:
+    // OpenCode omits temperature for models that do not advertise support.
+    const requestedTemperature = normalizeAgentTemperature(input?.temperature);
+    const requestedSteps = input?.steps;
+    if ((requestedTemperature !== undefined || requestedSteps !== undefined)
+      && typeof input?.taskId === 'string' && typeof input?.modelId === 'string'
+      && input.modelId.startsWith('opencode/') && openCodeHeadless && typeof openCodeHeadless.forTask === 'function') {
+      const runModelMeta = openCodeModel(input.modelId);
+      if (requestedTemperature === undefined || !runModelMeta || runModelMeta.supportsTemperature !== false) {
+        try { openCodeHeadless.forTask(input.taskId, input.modelId, requestedTemperature, requestedSteps); }
+        catch (error) { console.warn('[Orvix] Agent worker settings not applied:', error.message); }
+      }
     }
     const result = await agentEngine.run(input);
-    console.log(`[${time}] [Orvix Agent TURN] Orvix: Response saved`);
+    console.log(`[${logTime()}] [Orvix Agent TURN] Orvix: Response saved`);
     return { ok: true, result };
   } catch (error) {
     const msg = error instanceof Error ? error.message : "Agent run failed.";
-    console.error(`[${time}] [Orvix Agent Error] ${msg}`);
+    console.error(`[${logTime()}] [Orvix Agent Error] ${msg}`);
     return { ok: false, error: msg };
   } finally {
     activeAgentRunRequests--;
+    syncPetAgentState();
+    // Retire background/remote task workers now that their run settled so they
+    // release their server instead of lingering. Keep interactive desktop runs
+    // warm through their idle grace period so follow-ups start immediately.
+    if (source !== 'desktop') {
+      try { openCodeHeadless?.retireTask?.(input?.taskId); } catch {}
+    }
     if (activeAgentRunRequests === 0 && agentPowerBlockerId !== null) {
       powerSaveBlocker.stop(agentPowerBlockerId);
       agentPowerBlockerId = null;
     }
   }
+}
+require('./agent/ipc-handlers.cjs').registerAgentIpcHandlers({
+  ipcMain,
+  dialog,
+  fs,
+  path,
+  baseDir: __dirname,
+  requireMainWindow,
+  getMainWindow: () => mainWindow,
+  runAgentRequest,
+  getAgentEngine: () => agentEngine,
+  getTaskStore: () => taskStore,
+  getOpenCodeHeadless: () => openCodeHeadless,
+  getAgentNotifications: () => agentNotifications,
+  deletingAgentTasks,
+  syncPetAgentState,
+  logTime,
 });
-ipcMain.on("orvix:agent-cancel", (event, taskId) => { requireMainWindow(event); agentEngine.cancel(taskId); });
-ipcMain.handle("orvix:agent-steer", (event, taskId, text) => { requireMainWindow(event); return agentEngine.steer(taskId, text); });
-ipcMain.handle("orvix:agent-approve", (event, approvalId, accepted) => { requireMainWindow(event); return agentEngine.decide(approvalId, accepted); });
-ipcMain.handle("orvix:agent-approval-diff", (event, approvalId, file) => { requireMainWindow(event); return agentEngine.approvalDiff(approvalId, file); });
-ipcMain.handle("orvix:agent-changes", (event, taskId) => { requireMainWindow(event); return agentEngine.changes.list(taskId); });
-ipcMain.handle("orvix:agent-workspaces", (event, taskId) => { requireMainWindow(event); return agentEngine.workspaces.list(taskId); });
-ipcMain.handle("orvix:agent-workspace-files", (event, taskId, root) => { requireMainWindow(event); return agentEngine.workspaceBrowser.list(taskId, root); });
-ipcMain.handle("orvix:agent-workspace-file", (event, taskId, file) => { requireMainWindow(event); return agentEngine.workspaceBrowser.read(taskId, file); });
-ipcMain.handle('orvix:agent-pending-approval', (event, taskId) => { requireMainWindow(event); return agentEngine.pendingApproval(taskId); });
-ipcMain.handle('orvix:agent-scorecard', (event, taskId) => { requireMainWindow(event); return agentEngine.runState.scorecard(taskId); });
-ipcMain.handle('orvix:agent-run-state', (event, taskId, requestId) => { requireMainWindow(event); return agentEngine.runState.latest(taskId, requestId); });
-ipcMain.handle("orvix:agent-checkpoint", (event, taskId) => { requireMainWindow(event); return agentEngine.journal.metadata(taskId); });
-ipcMain.handle('orvix:agent-question', (event, taskId, requestId) => { requireMainWindow(event); return agentEngine.pendingQuestion(taskId, requestId); });
-ipcMain.handle('orvix:agent-answer-question', (event, questionId, answer) => { requireMainWindow(event); return agentEngine.answerQuestion(questionId, answer); });
-ipcMain.handle('orvix:agent-review-image', (event, taskId, requestId, imageId) => {
+ipcMain.handle("orvix:sessions-list", (event, excludeId) => {
   requireMainWindow(event);
-  if (deletingAgentTasks.has(taskId) || taskStore.isDeleted(taskId)) throw new Error('This Agent task is no longer available.');
-  const savedTask = taskStore.read().find(task => task.id === taskId);
-  const savedTurn = savedTask?.turns?.find(turn => turn.id === requestId);
-  const savedActivityAllowsImage = savedTurn?.activity?.some(item => item && typeof item === 'object'
-    && item.name === 'design_review' && Array.isArray(item.reviewImages)
-    && item.reviewImages.some(image => image?.id === imageId)) === true;
-  return agentEngine.imageStore.readReviewImage(taskId, requestId, imageId, savedActivityAllowsImage);
+  const { listSessions } = require('./agent/cross-session.cjs');
+  return listSessions({ taskStore, excludeId });
 });
-ipcMain.handle("orvix:agent-task-memory", (event, taskId) => {
+ipcMain.handle("orvix:session-query", (event, target, query) => {
   requireMainWindow(event);
-  const memory = agentEngine.taskMemory.read(taskId);
-  return memory?.status === "running" && !agentEngine.isRunning(taskId)
-    ? { ...memory, status: "stopped", stopReason: "The previous run ended before a final result was saved." }
-    : memory;
+  const { querySession } = require('./agent/cross-session.cjs');
+  return querySession(target, query, { taskStore });
 });
-ipcMain.handle('orvix:agent-execution', (event, taskId, requestId, refresh) => { requireMainWindow(event); return agentEngine.getExecution(taskId, requestId, { refresh: refresh === true }); });
-ipcMain.handle('orvix:agent-evidence-list', (event, taskId, requestId, offset) => { requireMainWindow(event); return agentEngine.evidence.list(taskId, requestId, offset); });
-ipcMain.handle('orvix:agent-evidence-read', (event, taskId, requestId, id, offset) => { requireMainWindow(event); return agentEngine.evidence.read(taskId, requestId, id, offset); });
-ipcMain.handle("orvix:agent-sandbox-status", event => { requireMainWindow(event); return agentEngine.sandbox.status(); });
-ipcMain.handle("orvix:agent-diff", (event, taskId, file) => { requireMainWindow(event); return agentEngine.changes.diff(taskId, file); });
-ipcMain.handle("orvix:agent-turn-report", (event, taskId, requestId) => { requireMainWindow(event); return agentEngine.turnReports.report(taskId, requestId); });
-ipcMain.handle("orvix:agent-turn-diff", (event, taskId, requestId, file) => { requireMainWindow(event); return agentEngine.turnReports.diff(taskId, requestId, file); });
-ipcMain.handle("orvix:agent-restore", (event, taskId, file) => { requireMainWindow(event); if (agentEngine.isRunning(taskId)) throw new Error("Stop the agent before restoring changes."); return file ? agentEngine.changes.restore(taskId, file) : agentEngine.changes.restoreAll(taskId); });
-ipcMain.handle("orvix:agent-forget", async (event, taskId) => {
+ipcMain.handle("orvix:sessions-sync-home", (event, conversations) => {
   requireMainWindow(event);
-  require('./agent/durable-store.cjs').validId(taskId);
-  if (agentEngine.isRunning(taskId) || deletingAgentTasks.has(taskId)) throw new Error("Stop the agent before deleting its records.");
-  deletingAgentTasks.add(taskId);
-  try {
-    await openCodeHeadless?.forget(taskId);
-    agentEngine.runState.forget(taskId); agentEngine.evidence.forget(taskId); agentEngine.execution.forget(taskId);
-    agentEngine.changes.forget(taskId); agentEngine.turnReports.forget(taskId); agentEngine.workspaces.forget(taskId);
-    agentEngine.journal.forget(taskId); agentEngine.taskMemory.forget(taskId); agentEngine.imageStore.forget(taskId);
-    taskStore.forget(taskId);
-  } finally { deletingAgentTasks.delete(taskId); }
+  const { setSyncedHomeConversations } = require('./agent/cross-session.cjs');
+  setSyncedHomeConversations(conversations);
+  return true;
 });
-ipcMain.handle("orvix:agent-tasks-read", event => { requireMainWindow(event); return agentEngine.reconcileTasks(taskStore.read()); });
-ipcMain.handle('orvix:agent-notifications-read', event => { requireMainWindow(event); return agentNotifications?.list() ?? { items: [], storageError: null }; });
-ipcMain.handle('orvix:agent-notifications-mark-read', (event, id) => { requireMainWindow(event); return agentNotifications?.markRead(id) ?? false; });
-ipcMain.handle('orvix:agent-notifications-mark-all-read', event => { requireMainWindow(event); return agentNotifications?.markAllRead() ?? { items: [], storageError: null }; });
-ipcMain.handle("orvix:agent-tasks-write", (event, tasks) => { requireMainWindow(event); return taskStore.write(tasks); });
 ipcMain.handle("orvix:tiny-agents-list", event => { requireMainWindow(event); return tinyAgents.list(); });
 ipcMain.handle('orvix:tiny-workflows-list', event => { requireMainWindow(event); return tinyWorkflows.list(); });
 ipcMain.handle('orvix:tiny-runtime-health', event => { requireMainWindow(event); return {...(tinyRuntime?.health() ?? { status: 'starting', lastSeenAt: 0 }),protectionStatus:constructionLocks?.status()}; });
@@ -1054,16 +1678,43 @@ if (ownsInstance) {
     desktopBar = createDesktopBar({ app, BrowserWindow, ipcMain, screen, shell, onChange: state => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:desktop-bar-state-changed', state);
     } });
+    petSettings = createPetSettings({
+      app,
+      openPet: () => createPetWindow(),
+      closePet: () => closePetWindow(),
+      onStateChange: state => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:pet-settings-changed', state);
+      }
+    });
+    pcMonitorSettings = createPcMonitorSettings({
+      app,
+      onStateChange: state => {
+        if (!state.enabled) releaseDesktopLease();
+        syncPcMonitorLifecycle();
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:pc-monitor-settings-changed', state);
+      }
+    });
     screen.on('display-added',refreshPetDisplays);
     screen.on('display-removed',refreshPetDisplays);
     screen.on('display-metrics-changed',refreshPetDisplays);
     console.log("[Orvix] Desktop shell ready");
-    if (process.platform === 'win32') {
+    if (process.platform === 'win32' && (!app.isPackaged || earlyShortcutHadErrors)) {
       // Re-run after Electron startup in case it stamped its generic shortcut
       // with this process's AUMID while registering the app.
-      const shortcutResult = repairWindowsNotificationShortcut(true);
-      if (shortcutResult.errors.length) console.warn('[Notifications] Start Menu shortcut setup:', shortcutResult.errors.join(' '));
-      else console.log(`[Notifications] Start Menu shortcuts ready (${shortcutResult.updated} updated${shortcutResult.created ? ', fallback created' : ''}).`);
+      if (notificationShortcutRepairTimer) clearTimeout(notificationShortcutRepairTimer);
+      notificationShortcutRepairTimer = setTimeout(() => {
+        notificationShortcutRepairTimer = null;
+        try {
+          const shortcutResult = repairWindowsNotificationShortcut();
+          if (shortcutResult.errors.length) console.warn('[Notifications] Start Menu shortcut setup:', shortcutResult.errors.join(' '));
+          else if (shortcutResult.updated || shortcutResult.created) {
+            console.log(`[Notifications] Start Menu shortcuts ready (${shortcutResult.updated} updated${shortcutResult.created ? ', fallback created' : ''}).`);
+          }
+        } catch (error) {
+          console.warn('[Notifications] Deferred Start Menu shortcut setup failed:', error.message);
+        }
+      }, 1500);
+      notificationShortcutRepairTimer.unref?.();
     }
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
       const selectedDisplay=screenSharingController?.canGrantDisplayMediaPermission(webContents,details)===true;
@@ -1079,7 +1730,13 @@ if (ownsInstance) {
     openCodeHeadless = createOpenCodeWorkers(app.getPath('userData'),{getProviderKey:()=>credentials.getKey('zen'), keepAlive: openCodeKeepAlive});
     if (openCodeKeepAlive) void openCodeHeadless.connect().catch(error => console.error('[Orvix] OpenCode keep-alive startup failed:', error.message));
     configureOpenCodeCatalog(app.getPath('userData'), openCodeHeadless, catalog => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:opencode-catalog', catalog);
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:opencode-catalog', { ...catalog, ...goCatalogFields(getOpenCodeGoCatalog()) });
+    });
+    configureOpenCodeGoCatalog(app.getPath('userData'), {
+      getKey: () => credentials.getKey('go'),
+      notify: goCatalog => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:opencode-catalog', { ...getOpenCodeCatalog(), ...goCatalogFields(goCatalog) });
+      },
     });
     configureOpenCodeModel(openCodeHeadless);
     configureKiloCatalog(app.getPath('userData'), () => credentials.getKey('kilo'));
@@ -1088,6 +1745,25 @@ if (ownsInstance) {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orvix:search-keys-changed', data);
     });
     configureSearchKeys(searchKeys);
+    const searchEnvFiles = [...new Set([
+      path.join(__dirname, '..', '.env'),
+      path.join(app.getPath('userData'), '.env'),
+    ])];
+    configureSearchProviders({
+      getKey: provider => {
+        const name = PROVIDER_ENV[provider];
+        if (!name) return '';
+        if (process.env[name]?.trim()) return process.env[name].trim();
+        for (const file of searchEnvFiles) {
+          try {
+            const value = readEnvValue(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''), name);
+            if (value) return value;
+          } catch { /* Try the next env location. */ }
+        }
+        return '';
+      },
+    });
+    console.log('[Orvix Agent search] Providers configured:', getAgentProviderOrder().join(', ') || 'none (DuckDuckGo fallback)');
     taskStore = createTaskStore(app);
     agentNotifications = createAgentNotifications({
       file: path.join(app.getPath('userData'), 'agent-notifications.json'),
@@ -1122,14 +1798,47 @@ if (ownsInstance) {
         const titles = {
           activity: "Agent activity", tool: "Agent tool action", model_progress: `Model progress (${event.progressKind || "status"})`,
           stream: "MODEL SAID (stream)", changes: "Workspace changes", approval: "Approval state",
-          clarification: "Agent needs clarification", execution: "Command execution", steer: "User steering",
+          clarification: "Agent needs clarification", execution: "Execution plan updated", steer: "User steering",
           context: "Context update", workspaces: "Workspace selection",
         };
         logTerminalEvent("Agent", titles[event?.type] || `Agent ${event?.type || "event"}`, event);
       }
-      agentNotifications?.handleEvent(event);
-      workflowAdapters?.projectEvent(event);
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("orvix:agent-event", event);
+      try {
+        agentNotifications?.handleEvent(event);
+      } catch (err) {
+        console.warn('[Orvix] agentNotifications error:', err.message);
+      }
+      try {
+        workflowAdapters?.projectEvent(event);
+      } catch (err) {
+        console.warn('[Orvix] workflowAdapters error:', err.message);
+      }
+      try {
+        fastBackground?.handleAgentEvent(event);
+      } catch (err) {
+        console.warn('[Orvix] fastBackground error:', err.message);
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        try {
+          if (!mainWindow.webContents.isCrashed()) {
+            mainWindow.webContents.send("orvix:agent-event", event);
+          }
+        } catch (err) {
+          console.warn('[Orvix] Failed to send agent-event to renderer:', err.message);
+        }
+      }
+      if (event?.type === 'run_state') {
+        try {
+          syncPetAgentState();
+        } catch (err) {
+          console.warn('[Orvix] syncPetAgentState error:', err.message);
+        }
+      }
+      try {
+        remoteAccess?.publish?.(event);
+      } catch (err) {
+        console.warn('[Orvix] Remote event publish failed:', err.message);
+      }
       }, file => shell.openPath(file), {
         workflowAuthorize: input => workflowAdapters?.authorizeProject(input),
         nativeSnapshot: async () => withPcMonitorLease(() => require('./agent/native-snapshot.cjs').readNativeSnapshot(path.join(process.env.LOCALAPPDATA || path.join(process.env.USERPROFILE || '', 'AppData', 'Local'), 'PCMonitorTest', 'current-state.json'), { ensureRunning: ensurePcMonitorRunning, readState: readPcState })),
@@ -1137,11 +1846,29 @@ if (ownsInstance) {
           const result = await youtubeControl?.browserRequest('observe', { scope: 'browser' });
           return result ? { ...result, observedAt: Date.now() } : { status: 'unavailable', reason: 'Browser companion is unavailable.', observedAt: Date.now() };
         },
+        browser: input => browserManager?.execute(input) ?? { status: 'unavailable', message: 'The in-app browser is not available.' },
+        desktop: {
+          observe: (input, signal) => withDesktopLease(() => desktopControl.observe(input, signal)),
+          act: (input, signal) => withDesktopLease(() => desktopControl.act(input, signal)),
+        },
         notifyTest: async () => notifications ? notifications.notify('Orvix workflow verification', 'This notification checks actual desktop display.', { kind: 'notify' }) : { status: 'failed', reason: 'Notification service is unavailable.' },
         notificationStatus: id => agentNotificationObservations.get(id) ?? null,
       });
     // File delivery depends on the engine and must be ready before the renderer loads.
     require('./agent/file-delivery.cjs').registerFileDeliveryIpc(ipcMain, { getMainWindow: () => mainWindow, delivery: agentEngine.fileDelivery, shell });
+    fastBackground = createFastBackground({
+      runAgentRequest,
+      agentEngine,
+      fastWork,
+      fastWorker,
+      credentials,
+      getTaskStore: () => taskStore,
+      emit: event => {
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isCrashed()) {
+          mainWindow.webContents.send('orvix:fast-background-event', event);
+        }
+      },
+    });
     notifications = createNotifications({ BrowserWindow, ipcMain, screen,
       onStatus: value => {
         agentNotificationObservations.set(value.id, { ...agentNotificationObservations.get(value.id), ...value });
@@ -1157,7 +1884,6 @@ if (ownsInstance) {
         if (tinyAgents?.list().shutdownPending?.ruleId === ruleId) tinyAgents.cancelShutdown();
       },
     });
-    notifications.warmup();
     constructionLocks = createConstructionLocks(app, {
       showRestricted: attempt => {showMainWindow();return dialog.showMessageBox(mainWindow,restrictionDialogOptions(attempt));},
       onMessageStatus:value=>{if(value.status==='failed')void Promise.resolve(notifications.notify('Orvix — restriction message needs attention','Windows captured a denied attempt, but the native message failed. Open Construction Lock to review and retry.',{id:'construction-message-'+value.attemptId,kind:'notify'})).catch(error=>console.error('[Construction Lock] Fallback notification:',error.message));},
@@ -1198,14 +1924,40 @@ if (ownsInstance) {
       }, onUpdate: value => tinyAgents?.ingestSensors(value) });
      refreshTinySensors();
     createWindow();
-    startDesktopActivityMonitor();
+    void warmLiveToken().catch(() => {});
+    mobilePreviewBridge = startMobilePreviewBridge({ getWindow: () => mainWindow, logger: console });
+    if (petWindow && !petWindow.isDestroyed()) startDesktopActivityMonitor();
     void desktopBar.initialize().catch(error => console.error('[Desktop top bar]', error.message));
     app.on("activate", () => { if (!mainWindow || mainWindow.isDestroyed()) createWindow(true); });
-    powerMonitor.on("suspend", () => {screenSharingController?.dispose();tinyAgents?.reset();tinyWorkflows?.resetSignals();});
-    powerMonitor.on("resume", () => {tinyAgents?.reset();tinyWorkflows?.resetSignals();});
+    powerMonitor.on("suspend", () => {
+      stopDesktopActivityMonitor();
+      compactIdleMemory();
+      screenSharingController?.dispose();
+      tinyAgents?.reset();
+      tinyWorkflows?.resetSignals();
+    });
+    powerMonitor.on("resume", () => {
+      if (petWindow && !petWindow.isDestroyed()) startDesktopActivityMonitor();
+      tinyAgents?.reset();
+      tinyWorkflows?.resetSignals();
+    });
   });
 }
-app.on("window-all-closed", () => { if (allowQuit) app.quit(); });
+app.on("window-all-closed", () => {
+  const isAgentActive = Boolean(agentEngine?.hasRunningTasks?.());
+  if (isAgentActive) {
+    console.warn('[Orvix] Window closed while agent tasks are active; keeping process alive and restoring main window.');
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createMainWindow(false);
+    }
+    return;
+  }
+  if (allowQuit) app.quit();
+});
+app.on('child-process-gone', (_event, details) => {
+  console.warn(`[Orvix] Child process exited (${details?.type}, reason: ${details?.reason}, exit code: ${details?.exitCode})`);
+  appendCrashLog('CHILD_PROCESS_GONE', new Error(`Child gone: type=${details?.type}, reason=${details?.reason}, exitCode=${details?.exitCode}`));
+});
 app.on("before-quit", event => {
   if (desktopBar && !desktopBarQuitComplete) {
     event.preventDefault();
@@ -1219,10 +1971,14 @@ app.on("before-quit", event => {
   if (tinyRuntime && !tinyRuntimeClosed) {
     event.preventDefault();
     tinySensors?.stop();
+    cancelIdleMemoryCompaction();
     void stopTinyWork().then(()=>tinyRuntime.close()).then(() => { tinyRuntimeClosed = true; app.quit(); }).catch(error => { showMainWindow(); dialog.showErrorBox('Orvix has not closed',error.message+'\nExecution is stopped or stopping. Review its status before trying again.'); });
     return;
   }
   screenSharingController?.dispose();
+  mobilePreviewBridge?.stop?.();
+  mobilePreviewBridge = null;
+  remoteAccess?.shutdown();
   tinyWorkflows?.stop();
   constructionLocks?.stop();
   tinySensors?.stop();
@@ -1236,6 +1992,8 @@ app.on("before-quit", event => {
   youtubeControl?.close();
   agentEngine?.shutdown();
   openCodeHeadless?.shutdown();
+  void stopWhatsAppService();
+  void stopVoiceService();
   if (agentPowerBlockerId !== null) {
     powerSaveBlocker.stop(agentPowerBlockerId);
     agentPowerBlockerId = null;
@@ -1245,5 +2003,8 @@ app.on("before-quit", event => {
   closePetWindow();
   stopPcStateWatcher();
   stopPcMonitorRunning();
+  try { taskStore?.flushAll?.(); } catch {}
+  try { taskStore?.close?.(); } catch {}
+  try { require('./agent/durable-store.cjs').flushCoalesced(); } catch {}
   console.log("[Orvix] Stopping desktop processes");
 });

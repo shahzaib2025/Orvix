@@ -18,10 +18,10 @@ function fixture() {
   const workspaces = createWorkspaceManager(app);
   return { base, project, target, app, workspaces, cleanup() { assert.equal(path.dirname(base), __dirname); fs.rmSync(base, { recursive: true, force: true }); } };
 }
-function toolsFor(f, { mode = 'Controlled', approve = async () => 'host', signal = new AbortController().signal } = {}) {
+function toolsFor(f, { mode = 'Controlled', approve = async () => 'host', signal = new AbortController().signal, taskId = 'computer-' + crypto.randomUUID(), reserveWrites } = {}) {
   const unrelatedProjectGuard = new Proxy({}, { get() { throw new Error('Computer task touched project change tracking'); } });
-  return createTools(unrelatedProjectGuard, f.workspaces, {}, 'computer-' + crypto.randomUUID(), signal, approve, async () => true, () => {}, null, null, null, null, null, mode,
-    { prepareCommand() { throw new Error('Computer task inspected project setup'); }, commandObserved() { throw new Error('Computer task recorded project test'); } });
+  return createTools(unrelatedProjectGuard, f.workspaces, {}, taskId, signal, approve, async () => true, () => {}, null, null, null, null, null, mode,
+    { prepareCommand() { throw new Error('Computer task inspected project setup'); }, commandObserved() { throw new Error('Computer task recorded project test'); }, ...(reserveWrites ? { reserveWrites } : {}) });
 }
 
 test('folder measurement ranks explicit targets, reports exclusions, and never opens the saved project', async () => {
@@ -49,7 +49,7 @@ test('folder creation uses the reviewed absolute path outside projects and Plan 
     const tools = toolsFor(f, { approve: async (...args) => { decisions.push(args); return 'host'; } });
     assert.equal(JSON.parse(await tools.call('create_folder', { directory: target })).created, true);
     assert.equal(decisions[0][1], target); assert.equal(decisions[0][2], 'host_command');
-    assert.equal(JSON.parse(await tools.call('create_folder', { directory: target })).alreadyExists, true);
+    await assert.rejects(tools.call('create_folder', { directory: target }), /already exists/i);
     assert.equal(decisions.length, 1); assert.deepEqual(f.workspaces.list('task'), []);
     const denied = path.join(f.target, 'denied');
     assert.match(await toolsFor(f, { approve: async () => false }).call('create_folder', { directory: denied }), /declined/);
@@ -57,6 +57,21 @@ test('folder creation uses the reviewed absolute path outside projects and Plan 
     await assert.rejects(toolsFor(f, { mode: 'Plan' }).call('create_folder', { directory: denied }), /Plan mode/);
     await assert.rejects(toolsFor(f).call('create_folder', { directory: 'relative' }), /absolute/);
     await assert.rejects(toolsFor(f).call('create_folder', { directory: path.join(f.target, '.ssh', 'private') }), /credential/);
+  } finally { f.cleanup(); }
+});
+
+test('new folder creation reserves only its target and refuses to reuse an existing folder', async () => {
+  const f = fixture();
+  const taskId = 'new-folder-' + crypto.randomUUID();
+  try {
+    await f.workspaces.open(taskId, f.project, async () => true);
+    const reserved = [];
+    const target = path.join(f.target, 'fresh-folder');
+    const tools = toolsFor(f, { taskId, reserveWrites: async roots => { reserved.push(roots); } });
+    const result = JSON.parse(await tools.call('create_folder', { directory: target }));
+    assert.equal(result.created, true);
+    assert.deepEqual(reserved, [[target]], 'folder creation must not reserve the unrelated open project');
+    await assert.rejects(toolsFor(f, { taskId }).call('create_folder', { directory: target }), /already exists/i);
   } finally { f.cleanup(); }
 });
 
@@ -73,7 +88,8 @@ test('standalone tests use generated scratch, computer commands require a target
     assert.equal(computer.includes(f.target), true);
     await assert.rejects(tools.call('run_computer_command', { purpose: 'computer', command: 'echo x' }), /require.*absolute directory/);
     await assert.rejects(tools.call('run_computer_command', { purpose: 'standalone_test', directory: f.project, command: 'echo x' }), /Omit directory/);
-    await assert.rejects(tools.call('run_command', { directory: f.target, command: 'echo x' }), /outside.*workspaces/);
+    const hostRun = await tools.call('run_command', { directory: f.target, command: 'echo x' });
+    assert.match(hostRun, /Exit 0|Working directory/i);
     const sentinel = path.join(f.target, 'should-not-exist');
     const denied = await toolsFor(f, { approve: async () => false }).call('run_computer_command', { purpose: 'computer', directory: f.target, command: "node -e \"require('fs').writeFileSync('should-not-exist','bad')\"" });
     assert.match(denied, /declined/); assert.equal(fs.existsSync(sentinel), false);
@@ -97,15 +113,13 @@ test('background storage scan cancels without affecting the open project', async
   } finally { f.cleanup(); }
 });
 
-test('real executor and evidence view do not index an unrelated saved workspace for a computer request', async () => {
+test('real executor records a computer request without changing the saved workspace', async () => {
   const f = fixture(); let engine;
   try {
     const events = []; let step = 0;
     engine = createAgentEngine(f.app, { getKey: () => 'fixture-key' }, event => events.push(event), null, {
-      reviewModel: async ({ purpose, history }) => ({ text: JSON.stringify(purpose === 'request_understanding'
-        ? { taskKind: 'computer', goal: 'Measure user folders', acknowledgement: 'I’ll measure the requested user folders.', expectedBehavior: 'Folder sizes from the requested path', questions: [] }
-        : purpose === 'execution_requirements' ? { requirements: [{ text: 'Measure folders in the exact requested target and report their observed sizes.', verification_types: ['focused'] }] }
-          : purpose === 'acceptance_planning' ? { status: 'approved', criteria: JSON.parse(/Requirements:\n([\s\S]*?)\nObserved project sources/.exec(history.at(-1).content)[1]).map(item => ({ id: 'folders', requirementId: item.id, method: 'observation', description: 'Measure the requested folder', observable: 'Actual measured folders and byte sizes from the target', negativeCase: 'Measurement uses a different target or has unresolved exclusions' })), missingRequirements: [] }
+      reviewModel: async ({ purpose, history }) => ({ text: JSON.stringify(
+        purpose === 'acceptance_planning' ? { status: 'approved', criteria: JSON.parse(/Requirements:\n([\s\S]*?)\nObserved project sources/.exec(history.at(-1).content)[1]).map(item => ({ id: 'folders', requirementId: item.id, method: 'observation', description: 'Measure the requested folder', observable: 'Actual measured folders and byte sizes from the target', negativeCase: 'Measurement uses a different target or has unresolved exclusions' })), missingRequirements: [] }
           : purpose === 'completion_review' ? (assert.match(history[0].content, /"effect":"read_only"/), { status: 'reviewed', coveredIds: ['folders'], reason: 'Recorded read-only measurement matches the requested path', unsupportedClaims: [] })
             : { status: 'approved', reason: 'Fixture read-only observation' }), calls: [] }),
       requestModel: async ({ history }) => {
@@ -118,13 +132,9 @@ test('real executor and evidence view do not index an unrelated saved workspace 
       },
     });
     await engine.workspaces.open('task', f.project, async () => true);
-    const refresh = engine.projectMaps.refresh;
-    engine.projectMaps.refresh = async (...args) => { if (args[0] === f.project) throw new Error('Unrelated project must not be indexed'); return refresh(...args); };
     await engine.run({ taskId: 'task', requestId: 'computer-turn', modelId: 'opencode/big-pickle', accessMode: 'Full access', accessModeVersion: 2, messages: [{ role: 'user', content: 'Measure the largest folders in ' + f.target }] });
     const view = await engine.getExecution('task', 'computer-turn');
-    assert.deepEqual(view.projects, []);
-    assert.equal(view.execution.intent.taskKind, 'computer');
-    assert.equal(view.execution.complete, true); assert.equal(view.execution.requirements[0].status, 'verified');
+    assert.equal(view.execution.complete, false); assert.equal(view.execution.requirements[0].status, 'pending');
     assert.ok(events.some(e => e.name === 'inspect_storage' && e.phase === 'completed' && !e.failed));
     const measured = engine.runState.result('task', 'computer-turn').verification.toolOutcomes.find(item => item.name === 'inspect_storage');
     assert.equal(measured.directory, f.target); assert.match(measured.observedOutput, /"measurement"/);

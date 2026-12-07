@@ -34,6 +34,20 @@ test('Agent event classification ignores heartbeats, progress, and resolved requ
   assert.equal(classifyAgentEvent({ type: 'run_state', taskId: 'task', requestId: 'run', run: { status: 'completed' } }).kind, 'completed');
   assert.equal(classifyAgentEvent({ type: 'run_state', taskId: 'task', requestId: 'run', run: { status: 'failed' } }).kind, 'failed');
   assert.equal(classifyAgentEvent({ type: 'run_state', taskId: 'task', requestId: 'run', run: { status: 'interrupted' } }).kind, 'stopped');
+  assert.equal(classifyAgentEvent({ type: 'background_command', taskId: 'task', requestId: 'run', phase: 'completed', commandId: 'bg-1', command: 'winget install test' }).kind, 'background_command');
+  assert.equal(classifyAgentEvent({ type: 'background_command', taskId: 'task', requestId: 'run', phase: 'started', commandId: 'bg-1' }), null);
+});
+
+test('background command completion produces one command-specific notification', () => {
+  const { directory, service } = fixture({ shouldToast: () => true });
+  const event = { type: 'background_command', taskId: 'task-bg', requestId: 'run-bg', phase: 'completed', commandId: 'bg-1', command: 'winget install test' };
+  const first = service.handleEvent(event);
+  const second = service.handleEvent(event);
+  assert.equal(first.kind, 'background_command');
+  assert.equal(first.id, second.id);
+  assert.equal(service.list().items.length, 1);
+  assert.match(FakeNotification.created[0].options.toastXml, /Background command finished/);
+  fs.rmSync(directory, { recursive: true, force: true });
 });
 
 test('terminal events are deduplicated and persisted without private event content', () => {

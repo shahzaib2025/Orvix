@@ -71,6 +71,7 @@ namespace PcMonitorTest {
           var nextActivitySync = TimeSpan.Zero;
           var nextHistory = TimeSpan.Zero;
           var lastSnapshot = TimeSpan.MinValue;
+          var lastInteraction = TimeSpan.Zero;
           long lastSignalSequence = 0, lastSignalDropped = 0;
           var process = Process.GetCurrentProcess();
           var startingCpu = process.TotalProcessorTime;
@@ -95,19 +96,24 @@ namespace PcMonitorTest {
             }
             List<string> activityEvents;
             userActivity.Update(activeApp, deltaSeconds, out activityEvents);
+            bool userActive = userActivity.IdleSeconds >= 0 && userActivity.IdleSeconds < 15;
+            if (windowEventOccurred || activityEvents.Count > 0 || userActive) lastInteraction = now;
+            // Background upkeep drops to 1 Hz after 20 seconds without input or
+            // window activity. Window hooks still wake the loop immediately.
+            bool slowMode = now - lastInteraction > TimeSpan.FromSeconds(20);
 
             bool routineSync = now >= nextActivitySync;
             if (windowEventOccurred || activityEvents.Count > 0 || routineSync) {
               state.SetActivity(userActivity.GetSnapshot(activeApp), activityEvents);
-              if (routineSync) nextActivitySync = now.Add(TimeSpan.FromMilliseconds(500));
+              if (routineSync) nextActivitySync = now.Add(TimeSpan.FromMilliseconds(slowMode ? 2000 : 500));
             }
             bool systemChanged = false;
-            if (system.ConsumeAudioDirty() || now >= nextAudio) { system.RefreshAudio(); nextAudio = now.Add(TimeSpan.FromMilliseconds(500)); systemChanged = true; }
-            if (system.ConsumeBrightnessDirty() || now >= nextBrightness) { system.RefreshBrightness(); nextBrightness = now.Add(TimeSpan.FromSeconds(2)); systemChanged = true; }
-            if (now >= nextPower) { system.RefreshPower(); state.SetPower(system.BatteryPercent, system.OnAcPower, system.Charging); nextPower = now.Add(TimeSpan.FromMilliseconds(500)); }
-            if (now >= nextMedia) { system.RefreshMedia(); nextMedia = now.Add(TimeSpan.FromSeconds(1)); systemChanged = true; }
+            if (system.ConsumeAudioDirty() || now >= nextAudio) { system.RefreshAudio(); nextAudio = now.Add(TimeSpan.FromMilliseconds(slowMode ? 1000 : 500)); systemChanged = true; }
+            if (system.ConsumeBrightnessDirty() || now >= nextBrightness) { system.RefreshBrightness(); nextBrightness = now.Add(TimeSpan.FromSeconds(slowMode ? 5 : 2)); systemChanged = true; }
+            if (now >= nextPower) { system.RefreshPower(); state.SetPower(system.BatteryPercent, system.OnAcPower, system.Charging); nextPower = now.Add(TimeSpan.FromMilliseconds(slowMode ? 2000 : 500)); }
+            if (now >= nextMedia) { system.RefreshMedia(); nextMedia = now.Add(TimeSpan.FromSeconds(slowMode ? 5 : 1)); systemChanged = true; }
             if (systemChanged) state.SetSystem(system.Volume, system.Muted, system.Brightness, system.Media, system.SignalSources);
-            if (now >= nextHistory) { history.Flush(); nextHistory = now.Add(TimeSpan.FromSeconds(1)); }
+            if (now >= nextHistory) { history.Flush(); nextHistory = now.Add(TimeSpan.FromSeconds(slowMode ? 5 : 1)); }
             bool changed;
             var snapshot = state.Read(out changed);
             snapshot.SignalEvents = system.Events.Read();
@@ -116,7 +122,8 @@ namespace PcMonitorTest {
             changed |= snapshot.SignalEvents.LastSequence != lastSignalSequence || snapshot.SignalEvents.Dropped != lastSignalDropped;
             lastSignalSequence = snapshot.SignalEvents.LastSequence; lastSignalDropped = snapshot.SignalEvents.Dropped;
             // Heartbeat freshness without rewriting 10 times per second in quiet mode.
-            if (changed || lastSnapshot == TimeSpan.MinValue || now - lastSnapshot >= TimeSpan.FromSeconds(1)) {
+            var heartbeat = slowMode ? TimeSpan.FromSeconds(3) : TimeSpan.FromSeconds(1);
+            if (changed || lastSnapshot == TimeSpan.MinValue || now - lastSnapshot >= heartbeat) {
               history.SaveCurrentState(snapshot); lastSnapshot = now;
             }
             if (once) { dashboard.Render(snapshot); break; }
@@ -136,8 +143,8 @@ namespace PcMonitorTest {
             process.Refresh();
             maxPrivate = Math.Max(maxPrivate, process.PrivateMemorySize64);
             if (measureSeconds > 0 && now.TotalSeconds >= measureSeconds) break;
-            // Window changes still wake this loop immediately; idle sensor upkeep only needs 4 Hz.
-            windows.EventSignal.WaitOne(250);
+            // Window changes still wake this loop immediately; idle sensor upkeep only needs 1 Hz.
+            windows.EventSignal.WaitOne(slowMode ? 1000 : 250);
           }
           history.Flush();
           if (measureSeconds > 0) {

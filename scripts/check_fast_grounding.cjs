@@ -158,6 +158,7 @@ test('provider cooldown preserves the actual denial code without inventing quota
   const fs=require('node:fs'),vm=require('node:vm');let calls=0;const isolated={exports:{}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../electron/fast-grounding.cjs'),'utf8'),{module:isolated,require:name=>{
     if(name==='@google/genai')return {GoogleGenAI:class{constructor(){this.models={generateContent:async()=>{calls++;throw Object.assign(new Error('Permission denied'),{status:403});}};}}};
+    if(name==='./google-genai.cjs')return {googleGenAI:()=>new (class{constructor(){this.models={generateContent:async()=>{calls++;throw Object.assign(new Error('Permission denied'),{status:403});}};}})()};
     if(name==='./live-auth.cjs')return {getCandidateApiKeys:()=>['synthetic-cooldown-test-key']};
     return require(name);
   }});

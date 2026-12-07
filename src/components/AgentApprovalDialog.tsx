@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, FileText, FolderOpen, LockKeyhole, ShieldCheck, TerminalSquare, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, FileCode, FileText, FolderOpen, LockKeyhole, ShieldCheck, TerminalSquare, Trash2, X } from "lucide-react";
 import type { AgentApprovalRequest } from "../desktop";
 import "./agent-approval-dialog.css";
 
@@ -11,6 +11,38 @@ function formatBytes(bytes?: number) {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function DiffPreview({ diff }: { diff: NonNullable<AgentApprovalRequest["diff"]> }) {
+  const oldLines = (diff.oldText ?? "").split(/\r?\n/);
+  const newLines = (diff.newText ?? "").split(/\r?\n/);
+  const fileName = diff.file.replace(/\\/g, "/").split("/").pop() || diff.file;
+
+  return (
+    <div className="agent-approval-diff-wrap">
+      <div className="agent-approval-diff-header">
+        <span><FileCode size={13} /> {fileName}</span>
+        <div className="agent-approval-diff-stats">
+          {diff.newText && <span className="agent-approval-diff-added">+{newLines.length}</span>}
+          {diff.oldText && <span className="agent-approval-diff-deleted">−{oldLines.length}</span>}
+        </div>
+      </div>
+      <div className="agent-approval-diff-content">
+        {diff.oldText && oldLines.map((line, idx) => (
+          <div key={`del-${idx}`} className="agent-approval-diff-line deletion">
+            <span className="agent-approval-diff-line marker">−</span>
+            <span className="agent-approval-diff-line text">{line || " "}</span>
+          </div>
+        ))}
+        {diff.newText && newLines.map((line, idx) => (
+          <div key={`add-${idx}`} className="agent-approval-diff-line addition">
+            <span className="agent-approval-diff-line marker">+</span>
+            <span className="agent-approval-diff-line text">{line || " "}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function AgentApprovalDialog({ approval, taskTitle, onDecision }: {
   approval: AgentApprovalRequest;
   taskTitle: string;
@@ -18,15 +50,18 @@ export default function AgentApprovalDialog({ approval, taskTitle, onDecision }:
 }) {
   const deletion = approval.kind === "delete";
   const workspace = approval.kind === "workspace";
+  const fileWrite = approval.kind === "file_write";
   const localAction = approval.kind === "host_command";
   const files = approval.files ?? approval.deletions ?? [];
   const fileCount = files.length;
+  const fileName = approval.command?.split(/[\\/]/).at(-1) || "this file";
   const title = deletion
     ? approval.destructiveCommand ? "Review a file-removal command" : fileCount ? `Delete ${fileCount} file${fileCount === 1 ? "" : "s"}?` : "Approve file deletion?"
     : workspace ? "Allow access to this folder?"
-      : localAction ? "Run this local action?"
-        : approval.verification ? "Approve this project check?" : "Choose where to run this command";
-  const Icon = deletion ? Trash2 : workspace ? FolderOpen : localAction ? TerminalSquare : ShieldCheck;
+      : fileWrite ? `Allow editing ${fileName}?`
+        : localAction ? "Run this local action?"
+          : approval.verification ? "Approve this project check?" : "Choose where to run this command";
+  const Icon = deletion ? Trash2 : workspace ? FolderOpen : fileWrite ? FileText : localAction ? TerminalSquare : ShieldCheck;
 
   let choiceIndex = 0;
   const choice = (label: string, detail: string, decision: Decision, tone = "") => <button type="button" className={`agent-approval-choice${tone ? ` ${tone}` : ""}`} onClick={() => onDecision(decision)}>
@@ -42,7 +77,7 @@ export default function AgentApprovalDialog({ approval, taskTitle, onDecision }:
         <button type="button" className="agent-approval-close" aria-label="Decline permission request" title="Decline" onClick={() => onDecision(false)}><X size={17} /></button>
       </header>
 
-      <div className="agent-approval-status"><span className={`agent-approval-badge${deletion ? " danger" : ""}`}><LockKeyhole size={11} /> {deletion ? "Deletion requires approval" : workspace ? "Access for this task" : "One-time approval"}</span><span>Waiting for your decision</span></div>
+      <div className="agent-approval-status"><span className={`agent-approval-badge${deletion ? " danger" : ""}`}><LockKeyhole size={11} /> {deletion ? "Deletion requires approval" : workspace ? "Access for this task" : fileWrite ? "File edit requires approval" : "One-time approval"}</span><span>Waiting for your decision</span></div>
       <div className="agent-approval-body">
       <p id="agent-approval-description" className="agent-approval-intro">{deletion
         ? approval.destructiveCommand
@@ -50,16 +85,18 @@ export default function AgentApprovalDialog({ approval, taskTitle, onDecision }:
           : "Orvix is asking to remove these specific files. Nothing will be deleted unless you approve this request."
         : workspace
           ? "Opening this folder lets Orvix search, read, and edit files there for this task. Other tasks will request access separately."
-          : localAction
-            ? "This action runs on your computer. Review the action and folder so you know what Orvix will access."
-            : approval.verification
-              ? "Orvix wants to run this project check. Review the exact command and choose where it should run."
-              : "Review the exact command, then choose whether it runs in isolation or on your computer."}</p>
+          : fileWrite
+            ? "Orvix is asking to edit or write to this file. Nothing will be modified unless you approve this request."
+            : localAction
+              ? "This action runs on your computer. Review the action and folder so you know what Orvix will access."
+              : approval.verification
+                ? "Orvix wants to run this project check. Review the exact command and choose where it should run."
+                : "Review the exact command, then choose whether it runs in isolation or on your computer."}</p>
 
       <div className="agent-approval-facts">
         <div><span>Task</span><strong title={taskTitle}>{taskTitle}</strong></div>
-        <div><span>{deletion ? "Deletion scope" : workspace ? "Folder access" : "Working folder"}</span><code title={approval.directory}>{approval.directory || "Not provided"}</code></div>
-        <div><span>Approval applies to</span><strong>{deletion ? "This request only" : workspace ? "This task only" : "This action only"}</strong></div>
+        <div><span>{deletion ? "Deletion scope" : workspace ? "Folder access" : fileWrite ? "Target file / folder" : "Working folder"}</span><code title={approval.directory}>{approval.directory || "Not provided"}</code></div>
+        <div><span>Approval applies to</span><strong>{deletion ? "This request only" : workspace ? "This task only" : fileWrite ? "This file edit only" : "This action only"}</strong></div>
       </div>
 
       {files.length > 0 && <div className="agent-approval-files" aria-label="Files proposed for deletion">
@@ -73,6 +110,8 @@ export default function AgentApprovalDialog({ approval, taskTitle, onDecision }:
         <div className="agent-approval-section-title"><span><TerminalSquare size={14} /> {deletion ? "Command being reviewed" : "Command"}</span></div>
         <pre>{approval.command}</pre>
       </div>}
+
+      {approval.diff && <DiffPreview diff={approval.diff} />}
 
       {deletion && <div className="agent-approval-warning" role="note"><AlertTriangle size={16} />
         <span>{approval.destructiveCommand
@@ -95,9 +134,11 @@ export default function AgentApprovalDialog({ approval, taskTitle, onDecision }:
               : choice(fileCount ? `Delete ${fileCount} file${fileCount === 1 ? "" : "s"}` : "Approve deletion", "Remove only the files listed above.", true, "is-danger")
             : workspace
               ? choice("Allow folder", "Let this task access the selected folder.", true)
-              : approval.kind === "command"
-                ? <>{approval.sandboxAvailable && choice("Run isolated", "Run this command in Windows Sandbox.", "sandbox")} {choice("Run on this computer", "Run this command on the host computer.", "host")}</>
-                : choice("Allow this action", "Run this one action for this request.", "host")}
+              : fileWrite
+                ? choice("Allow edit", "Allow Orvix to modify this file.", true)
+                : approval.kind === "command"
+                  ? <>{approval.sandboxAvailable && choice("Run isolated", "Run this command in Windows Sandbox.", "sandbox")} {choice("Run on this computer", "Run this command on the host computer.", "host")}</>
+                  : choice("Allow this action", "Run this one action for this request.", "host")}
         </div>
         <div className="agent-approval-footer-actions">{choice("Not now", "Decline this request; the action will not run.", false)}</div>
       </footer>

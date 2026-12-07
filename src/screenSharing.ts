@@ -10,6 +10,15 @@ export const screenObservationContext = (active:boolean,capturedAt:number) =>
     ? 'Screen sharing is on. A fresh screen frame is available for this question. Read the attached current image; if the requested detail is unreadable, ask for a clearer view.'
     : `Screen sharing is ${active?'on':'off'}. No fresh screen frame is available for this question. Previous images are historical: say you cannot see the current screen and ask for a fresh shared view; do not guess its current text or values.`;
 
+function frameFingerprint(jpeg: string): string {
+  const len = jpeg.length;
+  if (len <= 96) return `${len}:${jpeg}`;
+  const mid = len >> 1;
+  const q1 = len >> 2;
+  const q3 = (len * 3) >> 2;
+  return `${len}:${jpeg.slice(0, 24)}:${jpeg.slice(q1, q1 + 24)}:${jpeg.slice(mid, mid + 24)}:${jpeg.slice(q3, q3 + 24)}:${jpeg.slice(-24)}`;
+}
+
 // Frames stay in memory and go directly to the active Live connection.
 export class LiveScreenCapture {
   private video=document.createElement('video');
@@ -18,6 +27,8 @@ export class LiveScreenCapture {
   private timer?:ReturnType<typeof setInterval>;
   private epoch=0;
   private lastFrameAt:number|undefined;
+  private lastSentAt:number|undefined;
+  private lastFingerprint:string|undefined;
   private capturing=false;
   constructor(private send:(frame:ScreenFrame)=>boolean,private ended:()=>void,private failed:(message:string)=>void,private preview:(frame:ScreenFrame)=>void=()=>{},private guard?:()=>Promise<ScreenCaptureGuard>) {this.video.muted=true;this.video.playsInline=true;}
   async start(stream:MediaStream){
@@ -45,9 +56,13 @@ export class LiveScreenCapture {
       ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(this.video,0,0,this.canvas.width,this.canvas.height);
       ctx.fillStyle='#20252b';
       for(const mask of guard?.masks||[]){if(![mask.x,mask.y,mask.width,mask.height].every(Number.isFinite)||mask.width<0||mask.height<0)throw Error('Invalid screen mask.');ctx.fillRect(Math.floor(mask.x*this.canvas.width),Math.floor(mask.y*this.canvas.height),Math.ceil(mask.width*this.canvas.width),Math.ceil(mask.height*this.canvas.height));}
-      const frame:ScreenFrame={jpeg:this.canvas.toDataURL('image/jpeg',.9).split(',')[1],width:this.canvas.width,height:this.canvas.height,capturedAt,petExclusion:guard?.mode};if(this.send(frame))this.preview(frame);
+      const jpeg=this.canvas.toDataURL('image/jpeg',.9).split(',')[1];
+      const fp=frameFingerprint(jpeg);
+      if(this.lastFingerprint===fp&&this.lastSentAt!==undefined&&capturedAt-this.lastSentAt<2500)return;
+      const frame:ScreenFrame={jpeg,width:this.canvas.width,height:this.canvas.height,capturedAt,petExclusion:guard?.mode};
+      if(this.send(frame)){this.lastFingerprint=fp;this.lastSentAt=capturedAt;this.preview(frame);}
     }catch{if(epoch===this.epoch){this.stop();this.failed('Screen sharing stopped. Start it again to reconnect.');}}
     finally{this.capturing=false;}
   }
-  stop(){this.epoch++;clearInterval(this.timer);this.timer=undefined;for(const track of this.stream?.getTracks()||[])track.stop();this.stream=undefined;this.video.pause();this.video.srcObject=null;this.canvas.width=0;this.canvas.height=0;this.lastFrameAt=undefined;}
+  stop(){this.epoch++;clearInterval(this.timer);this.timer=undefined;for(const track of this.stream?.getTracks()||[])track.stop();this.stream=undefined;this.video.pause();this.video.srcObject=null;this.canvas.width=0;this.canvas.height=0;this.lastFrameAt=undefined;this.lastSentAt=undefined;this.lastFingerprint=undefined;}
 }

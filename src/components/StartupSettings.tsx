@@ -22,6 +22,7 @@ export default function StartupSettings() {
     try {
       const next = await window.orvixDesktop!.setStartupAtLogin(!state.enabled);
       setState(next);
+      window.dispatchEvent(new CustomEvent('orvix:settings-updated'));
       setNotice(next.enabled ? 'Orvix will start minimized when you sign in.' : 'Orvix will not start when you sign in.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Windows startup setting could not be changed.');

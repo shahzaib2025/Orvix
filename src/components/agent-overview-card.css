@@ -1,0 +1,574 @@
+/* The toolbar's bottom fade lives in a lower stacking context. Render the
+   Overview card in a dedicated layer above it so the fade never covers the
+   card, even while it overlaps the top of the thread. */
+.agent-overview-layer {
+    position: absolute;
+    inset: 45px 0 0 0;
+    z-index: 6;
+    pointer-events: none;
+}
+
+.agent-overview-layer .agent-overview-card {
+    pointer-events: auto;
+}
+
+.agent-overview-card {
+    position: absolute;
+    top: 10px;
+    right: 20px;
+    width: 220px !important;
+    background: #141418db;
+    border: 1px solid rgba(255, 255, 255, .09);
+    border-radius: 16px;
+    box-shadow: 0 14px 36px #0000004a, inset 0 1px #ffffff14;
+    padding: 3px;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    user-select: none;
+    font-family: inherit;
+    animation: agent-overview-fade-in .18s cubic-bezier(.16, 1, .3, 1);
+    max-height: calc(100vh - 120px);
+    contain: layout style;
+}
+
+.agent-overview-card.is-commands-expanded {
+    width: 220px;
+}
+
+@keyframes agent-overview-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.agent-overview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0px 10px 1px;
+}
+
+.agent-overview-title {
+  font-size: 11px;
+  font-weight: 550;
+  color: #a1a1aa;
+  letter-spacing: 0.01em;
+}
+
+.agent-overview-header .agent-context-count {
+  margin-left: 6px;
+  margin-right: auto;
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #a1a1aa;
+  cursor: default;
+  line-height: 1;
+}
+
+.agent-overview-menu-container {
+  position: relative;
+}
+
+.agent-overview-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: #7a7d84;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  padding: 0;
+}
+
+.agent-overview-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e4e4e7;
+}
+
+.agent-overview-dropdown {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  background: rgba(24, 24, 27, 0.94);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  border-radius: 12px;
+  padding: 4px;
+  min-width: 176px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-overview-dropdown button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #d4d4d8;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.agent-overview-dropdown button:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.agent-overview-voice {
+    padding: 2px 0;
+}
+
+.agent-overview-voice-btn {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 10px !important;
+    width: 100%;
+    min-height: 30px;
+    padding: 4px 7px;
+    border: none;
+    background: transparent;
+    color: #d4d4d8;
+    font-size: 12px !important;
+    font-weight: 450 !important;
+    text-align: left;
+    transition: background-color .15s ease, color .15s ease;
+}
+
+.agent-overview-voice-btn:hover {
+    background: rgba(255, 255, 255, .07);
+    color: #f3f4f6;
+}
+
+.agent-overview-voice-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #8c9099;
+}
+
+.agent-overview-voice-mic {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    cursor: pointer;
+    transition: background .14s ease, color .14s ease;
+}
+
+.agent-overview-voice-mic:hover:not(:disabled) {
+    background: rgba(255, 255, 255, .08);
+}
+
+.agent-overview-voice-mic:disabled {
+    cursor: default;
+    opacity: .55;
+}
+
+.agent-overview-voice-mic:focus-visible,
+.agent-overview-voice-main:focus-visible {
+    outline: 2px solid #8b9dff;
+    outline-offset: 1px;
+}
+
+.agent-overview-voice-main {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 1;
+    min-width: 0;
+    padding: 2px 3px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.agent-overview-voice-btn:hover .agent-overview-voice-icon {
+    color: #d1d5db;
+}
+
+.agent-overview-voice-btn.is-connecting .agent-overview-voice-icon,
+.agent-overview-voice-btn.is-listening .agent-overview-voice-icon,
+.agent-overview-voice-btn.is-speaking .agent-overview-voice-icon,
+.agent-overview-voice-btn.is-working .agent-overview-voice-icon {
+    color: #5fd08b;
+}
+
+.agent-overview-voice-btn.is-error .agent-overview-voice-icon,
+.agent-overview-voice-btn.is-muted .agent-overview-voice-icon {
+    color: #e07a7a;
+}
+
+.agent-overview-voice-btn.is-muted .agent-overview-voice-mic {
+    background: rgba(224, 122, 122, .08);
+}
+
+.agent-overview-voice-label {
+    flex: 1;
+    min-width: 0;
+}
+
+.agent-overview-voice-loader {
+    width: 11px;
+    height: 11px;
+    flex: none;
+    border: 1.5px solid rgba(106, 168, 255, .25);
+    border-top-color: #6aa8ff;
+    border-radius: 50%;
+    animation: agent-overview-voice-spin .7s linear infinite;
+}
+
+@keyframes agent-overview-voice-spin {
+    to { transform: rotate(360deg); }
+}
+
+.agent-overview-voice-bars {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2px;
+    width: 14px;
+    height: 13px;
+    flex: none;
+}
+
+.agent-overview-voice-bars i {
+    display: block;
+    width: 2px;
+    height: 5px;
+    border-radius: 2px;
+    background: #7d818a;
+    transform-origin: bottom;
+    transition: background .15s ease;
+}
+
+.agent-overview-voice-bars i:nth-child(2) {
+    height: 10px;
+}
+
+.agent-overview-voice-bars i:nth-child(3) {
+    height: 7px;
+}
+
+.agent-overview-voice-btn.is-listening .agent-overview-voice-bars i,
+.agent-overview-voice-btn.is-working .agent-overview-voice-bars i {
+    background: #6aa8ff;
+}
+
+.agent-overview-voice-btn.is-speaking .agent-overview-voice-bars i {
+    background: #6aa8ff;
+    animation: agent-overview-voice-bar .55s ease-in-out infinite;
+}
+
+.agent-overview-voice-btn.is-speaking .agent-overview-voice-bars i:nth-child(2) {
+    animation-delay: .12s;
+}
+
+.agent-overview-voice-btn.is-speaking .agent-overview-voice-bars i:nth-child(3) {
+    animation-delay: .24s;
+}
+
+.agent-overview-voice-btn.is-error .agent-overview-voice-bars i {
+    background: #e07a7a;
+}
+
+@keyframes agent-overview-voice-bar {
+    0%, 100% { transform: scaleY(.55); }
+    50% { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .agent-overview-voice-btn.is-speaking .agent-overview-voice-bars i,
+    .agent-overview-voice-loader {
+        animation: none;
+    }
+}
+
+.agent-overview-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    margin-bottom: 0;
+}
+
+.agent-overview-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 30px;
+    padding: 5px 7px;
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    color: #d4d4d8;
+    font-size: 12px;
+    font-weight: 450;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color .14s ease, color .14s ease;
+}
+
+.agent-overview-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #f3f4f6;
+}
+
+.agent-overview-item-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8c9099;
+  flex-shrink: 0;
+}
+
+.agent-overview-item:hover .agent-overview-item-icon {
+  color: #d1d5db;
+}
+
+.agent-overview-item-label {
+    flex: 1;
+    font-size: 12px;
+    font-weight: 450;
+}
+
+.agent-overview-memory-badge {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #a1a1aa;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-transform: capitalize;
+  margin-left: auto;
+}
+
+.agent-overview-chevron {
+  color: #63666f;
+  margin-left: auto;
+  flex-shrink: 0;
+  transition: transform 0.15s ease;
+}
+
+.agent-overview-item:hover .agent-overview-chevron {
+  color: #9ca3af;
+  transform: translateX(1.5px);
+}
+
+.agent-overview-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px 6px;
+    border-top: 1px solid rgba(255, 255, 255, .06);
+    cursor: pointer;
+    border-radius: 10px;
+    transition: background .15s ease;
+    margin-bottom: 0px;
+}
+
+.agent-overview-footer:hover,
+.agent-overview-footer.is-active {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.agent-overview-commands-label {
+  font-size: 11px;
+  color: #80838b;
+  font-weight: 450;
+}
+
+.agent-overview-commands-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: #a3a6ad;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Background commands list styles */
+.agent-overview-commands-container {
+  display: flex;
+  flex-direction: column;
+  margin-top: 2px;
+  max-height: min(340px, 45vh);
+  overflow: hidden;
+  border-top: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.agent-overview-commands-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 3px 1px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+
+.agent-overview-commands-empty {
+  padding: 8px 6px;
+  font-size: 10.5px;
+  color: #6d7078;
+  text-align: center;
+}
+
+.agent-overview-cmd-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: #9da1aa;
+  font-size: 11px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.12s ease;
+  min-height: 24px;
+}
+
+.agent-overview-cmd-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #e5e7eb;
+}
+
+.agent-overview-cmd-item.is-failed {
+  color: #e07a7a;
+}
+
+.agent-overview-cmd-item.is-failed:hover {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.agent-overview-cmd-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #71757f;
+}
+
+.agent-overview-cmd-item.is-failed .agent-overview-cmd-icon {
+  color: #e07a7a;
+}
+
+.agent-overview-cmd-item.is-running .agent-overview-cmd-icon {
+  color: #60a5fa;
+}
+
+.agent-overview-cmd-item.is-server .agent-overview-cmd-icon {
+  color: #53d58d;
+}
+
+.agent-overview-cmd-icon .is-running-server {
+  color: #53d58d;
+}
+
+.agent-overview-cmd-icon .is-spinning {
+  animation: agent-cmd-spin 1s linear infinite;
+}
+
+@keyframes agent-cmd-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.agent-overview-cmd-text {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.agent-overview-cmd-cancel-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  background: rgba(239, 68, 68, 0.12);
+  color: #f87171;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+  margin-left: auto;
+}
+
+.agent-overview-cmd-cancel-btn:hover {
+  background: rgba(239, 68, 68, 0.32);
+  border-color: rgba(239, 68, 68, 0.6);
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+.agent-overview-cmd-cancel-btn:active {
+  transform: scale(0.95);
+}
+
+.agent-overview-cmd-cancel-btn svg {
+  pointer-events: none;
+}
+
+.agent-overview-workspace-info {
+    margin-top: 0px;
+    padding: 0px 8px 4px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    border-radius: 5px;
+}
+
+.agent-overview-workspace-info:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.agent-overview-workspace-name {
+  font-size: 9.5px;
+  color: #656972;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}

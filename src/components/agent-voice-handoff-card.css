@@ -1,0 +1,236 @@
+.agent-voice-handoff {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 11px;
+    border: 1px solid #d9c7a83d;
+    border-radius: 13px;
+    background:
+        radial-gradient(circle at 100% 0, #d9c7a814, transparent 42%),
+        linear-gradient(155deg, #2b2a27f5, #1d1d1bf5);
+    box-shadow: 0 12px 32px #0008, inset 0 1px #ffffff10;
+    color: #eeece8;
+    font-family: inherit;
+    text-align: left;
+}
+
+.avh-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.avh-kicker {
+    color: #dcc9aa;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .12em;
+    line-height: 1.2;
+    text-transform: uppercase;
+}
+
+.avh-badge {
+    padding: 2px 6px;
+    border: 1px solid #ffffff16;
+    border-radius: 999px;
+    color: #a9ada8;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    line-height: 1.3;
+    text-transform: uppercase;
+}
+
+.avh-goal {
+    max-height: 120px;
+    margin: 0;
+    overflow-y: auto;
+    color: #f6f3ec;
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    scrollbar-width: thin;
+}
+
+.avh-constraints {
+    display: grid;
+    gap: 3px;
+    max-height: 92px;
+    margin: 0;
+    padding: 0 0 0 14px;
+    overflow-y: auto;
+    color: #c7c4bc;
+    font-size: 11px;
+    line-height: 1.4;
+    scrollbar-width: thin;
+}
+
+.avh-constraints li::marker {
+    color: #dcc9aa;
+}
+
+.avh-edit-wrap {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+}
+
+.avh-edit-label {
+    color: #a8ada7;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+.avh-edit {
+    width: 100%;
+    min-height: 74px;
+    max-height: 150px;
+    padding: 8px 9px;
+    resize: vertical;
+    border: 1px solid #ffffff1f;
+    border-radius: 8px;
+    outline: none;
+    background: #111210c9;
+    color: #f2efe8;
+    font-family: inherit;
+    font-size: 11.5px;
+    line-height: 1.45;
+}
+
+.avh-edit:focus {
+    border-color: #dcc9aa99;
+    box-shadow: 0 0 0 2px #dcc9aa1f;
+}
+
+.avh-blocked,
+.avh-error {
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: 7px;
+    font-size: 10px;
+    line-height: 1.4;
+}
+
+.avh-blocked {
+    border: 1px solid #e0b36b38;
+    background: #e0b36b0d;
+    color: #dfbd86;
+}
+
+.avh-error {
+    border: 1px solid #e07a7a38;
+    background: #e07a7a0d;
+    color: #e8a6a6;
+}
+
+.avh-meta {
+    margin: 0;
+    color: #8f938e;
+    font-size: 10px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.avh-preview {
+    min-width: 0;
+    border-top: 1px solid #ffffff0d;
+    padding-top: 6px;
+}
+
+.avh-preview summary {
+    cursor: pointer;
+    color: #a8ada7;
+    font-size: 10px;
+    line-height: 1.4;
+    user-select: none;
+}
+
+.avh-preview summary:hover {
+    color: #dcc9aa;
+}
+
+.avh-preview pre {
+    max-height: 150px;
+    margin: 7px 0 0;
+    padding: 8px;
+    overflow: auto;
+    border: 1px solid #ffffff0d;
+    border-radius: 8px;
+    background: #111210b8;
+    color: #b9beb8;
+    font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+    font-size: 9.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    scrollbar-width: thin;
+}
+
+.avh-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding-top: 1px;
+}
+
+.avh-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 650;
+    line-height: 1;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, color .15s ease, opacity .15s ease;
+}
+
+.avh-actions button:disabled {
+    cursor: default;
+    opacity: .55;
+}
+
+.avh-send {
+    flex: 1 1 auto;
+    border: 1px solid #dcc9aa;
+    background: #dcc9aa;
+    color: #1b1b19;
+}
+
+.avh-send:hover:not(:disabled) {
+    border-color: #f0e1c9;
+    background: #f0e1c9;
+}
+
+.avh-cancel {
+    flex: 0 0 auto;
+    border: 1px solid #ffffff1c;
+    background: #ffffff08;
+    color: #b9bdb7;
+}
+
+.avh-cancel:hover:not(:disabled) {
+    border-color: #ffffff2e;
+    background: #ffffff12;
+    color: #eeece8;
+}
+
+.avh-actions button:focus-visible,
+.avh-preview summary:focus-visible {
+    outline: 2px solid #dcc9aa;
+    outline-offset: 2px;
+}
+
+@media (max-width: 980px) {
+    .agent-voice-handoff {
+        border-radius: 12px;
+    }
+}

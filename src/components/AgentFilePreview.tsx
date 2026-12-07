@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { Code2, ExternalLink, Eye, FileCode2, FolderOpen, Info, Maximize2, Minimize2, RotateCw, X } from "lucide-react";
 import type { AgentFilePreview as Preview } from "../desktop";
-import { SourceView } from "./AgentChanges";
+import { SourceView } from "./agentSourceView";
 import AgentCopyButton from "./AgentCopyButton";
 import AgentFilePreviewContent from "./AgentFilePreviewContent";
 import "./agent-file-panel.css";

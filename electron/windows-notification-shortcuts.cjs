@@ -61,7 +61,20 @@ function findShortcuts(root, fs, depth = 0, result = []) {
   return result;
 }
 
-function ensureWindowsNotificationShortcuts({ app, shell, appUserModelId, toastActivatorClsid, iconPath, platform = process.platform, env = process.env, fs = fsDefault, development = false, entryPath = process.argv[1] }) {
+function shortcutDetailsMatch(current, expected) {
+  if (!current || typeof current !== 'object') return false;
+  if (!samePath(current.target, expected.target)) return false;
+  if ((current.args || '') !== (expected.args || '')) return false;
+  if (!samePath(current.cwd || '', expected.cwd || '')) return false;
+  if ((current.description || '') !== (expected.description || '')) return false;
+  if (!samePath(current.icon || '', expected.icon || '')) return false;
+  if ((current.iconIndex ?? 0) !== (expected.iconIndex ?? 0)) return false;
+  if ((current.appUserModelId || '') !== (expected.appUserModelId || '')) return false;
+  if (expected.toastActivatorClsid !== undefined && (current.toastActivatorClsid || '') !== expected.toastActivatorClsid) return false;
+  return true;
+}
+
+function ensureWindowsNotificationShortcuts({ app, shell, appUserModelId, toastActivatorClsid, iconPath, platform = process.platform, env = process.env, fs = fsDefault, development = false, entryPath = process.argv[1], onlyIfChanged = false }) {
   if (platform !== 'win32' || (!app?.isPackaged && !development)) return { updated: 0, created: false, skipped: true, errors: [] };
   const target = app.getPath('exe');
   const roots = startMenuRoots(env);
@@ -98,8 +111,9 @@ function ensureWindowsNotificationShortcuts({ app, shell, appUserModelId, toastA
         }
       } catch { /* No generic Electron shortcut needs repair. */ }
       let operation = 'create';
+      let current = null;
       try {
-        const current = shell.readShortcutLink(shortcut);
+        current = shell.readShortcutLink(shortcut);
         if (samePath(current.target, target) && current.args === args) operation = 'update';
       } catch { /* Create the dedicated development shortcut. */ }
       const details = {
@@ -107,6 +121,9 @@ function ensureWindowsNotificationShortcuts({ app, shell, appUserModelId, toastA
         description: 'Orvix desktop application', icon: iconPath, iconIndex: 0,
         appUserModelId, toastActivatorClsid,
       };
+      if (onlyIfChanged && operation === 'update' && shortcutDetailsMatch(current, details)) {
+        return { updated: 0, created: false, shortcut, skipped: true, errors };
+      }
       if (!shell.writeShortcutLink(shortcut, operation, details)) throw new Error('Shortcut creation failed.');
       return { updated: operation === 'update' ? 1 : 0, created: operation === 'create', shortcut, skipped: false, errors };
     } catch {
@@ -121,6 +138,10 @@ function ensureWindowsNotificationShortcuts({ app, shell, appUserModelId, toastA
   for (const shortcut of matches) {
     try {
       const current = shell.readShortcutLink(shortcut);
+      if (onlyIfChanged && (current.appUserModelId || '') === appUserModelId && (current.toastActivatorClsid || '') === toastActivatorClsid) {
+        updated++;
+        continue;
+      }
       if (shell.writeShortcutLink(shortcut, 'update', { ...current, appUserModelId, toastActivatorClsid })) updated++;
     } catch { errors.push('A Start Menu shortcut could not be updated.'); }
   }
@@ -155,7 +176,7 @@ function ensureWindowsNotificationShortcuts({ app, shell, appUserModelId, toastA
   }
 }
 
-function ensureWindowsTaskbarShortcut({ app, shell, appUserModelId, iconPath, platform = process.platform, env = process.env, fs = fsDefault, development = false, entryPath = process.argv[1] }) {
+function ensureWindowsTaskbarShortcut({ app, shell, appUserModelId, iconPath, platform = process.platform, env = process.env, fs = fsDefault, development = false, entryPath = process.argv[1], onlyIfChanged = false }) {
   if (platform !== 'win32' || !app || app.isPackaged || !development) {
     return { updated: 0, created: false, skipped: true, errors: [] };
   }
@@ -176,8 +197,9 @@ function ensureWindowsTaskbarShortcut({ app, shell, appUserModelId, iconPath, pl
   try {
     fs.mkdirSync(directory, { recursive: true });
     let operation = 'create';
+    let current = null;
     try {
-      const current = shell.readShortcutLink(shortcut);
+      current = shell.readShortcutLink(shortcut);
       if (!samePath(current.target, target)) {
         return { updated: 0, created: false, shortcut, skipped: false, errors: ['The development taskbar shortcut belongs to a different application.'] };
       }
@@ -188,6 +210,9 @@ function ensureWindowsTaskbarShortcut({ app, shell, appUserModelId, iconPath, pl
       description: 'Orvix desktop application', icon: iconPath, iconIndex: 0,
       appUserModelId,
     };
+    if (onlyIfChanged && operation === 'update' && shortcutDetailsMatch(current, details)) {
+      return { updated: 0, created: false, shortcut, skipped: true, errors: [] };
+    }
     if (!shell.writeShortcutLink(shortcut, operation, details)) throw new Error('Shortcut creation failed.');
     return { updated: operation === 'update' ? 1 : 0, created: operation === 'create', shortcut, skipped: false, errors: [] };
   } catch {

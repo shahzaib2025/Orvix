@@ -56,6 +56,13 @@
     "medium",
     "high"
   ],
+  "opencode-go/minimax-m3.1-flash": [
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+  ],
   "opencode-go/minimax-m3": [
     "none",
     "thinking"

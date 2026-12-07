@@ -6,7 +6,7 @@ Implemented 2026-10-10.
 
 Initial Chat, Responses, Messages and native OpenCode execution prompts receive the four entries from `electron/agent/skills/registry.json`, plus compact design-profile and specialty settings. They do not receive the topic instruction bodies. The agent chooses relevant skills before substantial work, can combine them, and reconsiders relevance on steering or a follow-up. There is no prerequisite gate, classifier call, additional server or new UI control.
 
-Direct routes use the existing `list_agent_skills` and `read_agent_skill` tools. Native OpenCode uses its existing `read` tool with the registered absolute path. Greetings and independent reviewers receive neither this catalog nor execution skills.
+Direct routes use the existing `list_skills` and `read_skill` tools. Native OpenCode uses its existing `read` tool with the registered absolute path. Greetings and independent reviewers receive neither this catalog nor execution skills.
 
 ## Authoritative files
 

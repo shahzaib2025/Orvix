@@ -2,6 +2,8 @@
 
 This Windows monitor also supplies Orvix with window activity and exact foreground-window restoration for Fast voice YouTube control. Orvix starts `bin/PCMonitor.exe --quiet` when the desktop app opens. The terminal demo can still be run separately.
 
+After 20 seconds without input or window activity, the background loop automatically drops from 4 Hz to 1 Hz. Window hooks still wake it immediately, so desktop control and active-window updates stay responsive while idle CPU stays low.
+
 ## Start
 
 Run `start.bat`. The first run compiles the small C# console program with the .NET Framework compiler already installed on this PC. Later runs launch the existing executable directly. If code changes, run `build.bat` once.

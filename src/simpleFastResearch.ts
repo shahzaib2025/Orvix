@@ -1,4 +1,4 @@
-import { banglishResearch } from "./fastTaskContinuity";
+import { banglishResearch, moreInfoFollowup } from "./fastTaskContinuity";
 export type ModelPublisher = "Google" | "OpenAI";
 
 export const modelCatalogs: Record<ModelPublisher,string> = {
@@ -82,7 +82,7 @@ export function ambiguousResearchFollowup(text:string): boolean {
 }
 
 export function needsWorkAcknowledgment(text:string): boolean {
-  return banglishResearch(text) || /\b(?:search|research|read|reread|re-read|write|save|copy|list|find|open|close|launch|focus|minimize|maximize|compare|comparison|check|verify|weather|forecast|continue|resume|models?|modelgula|modelgular)\b|খুঁজ|খোঁজ|পড়|পড়ে|পড়ো|লিখ|তৈরি|তুলনা|কম্পেয়ার|কম্পেয়ার|যাচাই|ফাইল|আবহাওয়া|আবহাওয়া|মডেল/i.test(text);
+  return banglishResearch(text) || moreInfoFollowup(text) || /\b(?:search|research|read|reread|re-read|write|save|copy|list|find|open|close|launch|focus|minimize|maximize|compare|comparison|check|verify|weather|forecast|continue|resume|models?|modelgula|modelgular)\b|খুঁজ|খোঁজ|পড়|পড়ে|পড়ো|লিখ|তৈরি|তুলনা|কম্পেয়ার|কম্পেয়ার|যাচাই|ফাইল|আবহাওয়া|আবহাওয়া|মডেল|বিস্তারিত|ডিটেইলস|রিসার্চ|অধ্যায়|অধ্যায়/i.test(text);
 }
 
 // A finished research request can be acknowledged before its exact tool is
@@ -90,8 +90,9 @@ export function needsWorkAcknowledgment(text:string): boolean {
 export function earlyResearchAcknowledgment(text: string): boolean {
   if (/^(?:please\s+)?(?:don['’]?t|do not|never|stop|cancel)\s+(?:search|research|read|compare|check|find)\b|^(?:খুঁজো না|খুঁজবেন না|সার্চ করো না|গবেষণা করো না|তুলনা করো না)/i.test(text.trim())) return false;
   if (/^(?:maybe|if|whether|should (?:I|we)|(?:can|could) I)\b|^(?:হয়তো|হয়তো|যদি)/i.test(text.trim())) return false;
+  if (moreInfoFollowup(text)) return true;
   if (/(?:\band|\bor|আর|এবং|নাকি|…|\.\.\.)\s*$/i.test(text.trim())) return false;
-  return banglishResearch(text) || /\b(?:search|research|read|reread|re-read|find|compare|comparison|check|weather|forecast|models?)\b|খুঁজ|খোঁজ|পড়|পড়|তুলনা|কম্পেয়ার|কম্পেয়ার|আবহাওয়া|আবহাওয়া|মডেল/i.test(text);
+  return banglishResearch(text) || /\b(?:search|research|read|reread|re-read|find|compare|comparison|check|weather|forecast|models?)\b|খুঁজ|খোঁজ|পড়|পড়|তুলনা|কম্পেয়ার|কম্পেয়ার|আবহাওয়া|আবহাওয়া|মডেল|বিস্তারিত|ডিটেইলস|রিসার্চ|অধ্যায়|অধ্যায়/i.test(text);
 }
 
 export function searchSubjectKey(query:string): string {

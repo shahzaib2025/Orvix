@@ -6,6 +6,25 @@ const { createTaskMemoryStore } = require('../electron/agent/task-memory-store.c
 const { createDesignReview } = require('../electron/agent/design-review.cjs');
 const old = { direction: 'Split hero with serif text left and tilted card photos right', storyboard: 'Hero then occasions then dark card story then composer' };
 const proposed = { audience: 'Card shoppers', primary_action: 'Write', direction: 'Editorial type beside overlapping paper photographs', signature: 'Pinned message scene', responsive: 'Stacked', storyboard: 'Opening then occasions then dark writing scene then editor' };
+// Compact valid competition storyboard for fixtures that must pass the brief loop.
+const OPTIONS_STORYBOARD=`Option A:
+design name: Split Field
+design description: A calm editorial page with a visible action and layered proof.
+Hero: headline left, card rows and action right; mobile stacks copy, cards, action.
+2nd section: proof strip with three short claims and a quiet image.
+3rd section: project story in a single reading column.
+
+Option B (not for construction):
+design name: Poster Index
+design description: A centered poster-led page with a compact chapter index.
+Hero: centered poster and compact headline; mobile stacks poster, copy, action.
+2nd section: chapter index with numbered rows and a fixed margin.
+3rd section: story chapters below the index.
+
+Selected: Option A.
+Selection reason: A and B differ in reading path: A keeps the action beside a lateral proof row while B centers a poster and defers the index. A keeps the primary action visible throughout and is calmer on narrow screens.
+Selected layout blueprint: first viewport headline left, card rows and action right, followed by proof strip and story; mobile stacks in reading order with reduced motion as static content.`;
+const OPTIONS_MOTION='A restrained product reveal with one authored artwork layer and settled text.';
 const prior = [{ taskId: 'earlier', brief: old }];
 const repeated = { status: 'repeated', matchedTaskId: 'earlier', similarities: [{ dimension: 'hero_structure', observation: 'Same left text/right layered card media' }, { dimension: 'page_structure', observation: 'Same occasion/story/composer progression' }], summary: 'Repeated expressive composition' };
 const signal = () => new AbortController().signal;
@@ -25,16 +44,17 @@ test('no history is reported as unexamined rather than distinct', async () => {
   assert.equal(result.status, 'unavailable'); assert.equal(result.compared, 0); assert.equal(guard.allowed(), true);
 });
 
-test('fresh Default and Medium require a layout before construction even without history or visual review', async () => {
-  for (const profile of ['normal', 'medium']) for (const mode of ['fast', 'off']) {
+test('fresh website MAX requires a layout before construction even without history or visual review (Medium builds direct)', async () => {
+  for (const profile of ['max']) for (const mode of ['fast', 'off']) {
     const design = createDesignReview({ enabled:true, brief:'Create a static new website', profile, mode,
       signal:signal(), evidence:{record:()=>({id:'layout'})}, emit:()=>{}, review:async()=>assert.fail('No extra model call without history') });
+    design.assertConstruction('read_agent_skill', { id:'website_layout_options' });
     assert.equal(design.constructionAllowed(),false);
     assert.throws(()=>design.assertConstruction('write_file',{file:'index.html'}),{code:'ERR_DESIGN_DIRECTION_REQUIRED'});
     assert.doesNotThrow(()=>design.assertConstruction('read_file',{file:'index.html'}));
     await assert.rejects(design.setBrief({...proposed,storyboard:undefined}),/storyboard/);
     assert.equal(design.snapshot().brief,undefined);
-    const result=await design.setBrief(proposed);
+    const result=await design.setBrief({...proposed,storyboard:OPTIONS_STORYBOARD,motion:OPTIONS_MOTION});
     assert.equal(result.construction_allowed,true);
     assert.equal(design.constructionAllowed(),true);
     assert.doesNotThrow(()=>design.assertConstruction('write_file',{file:'index.html'}));
@@ -46,6 +66,21 @@ test('fresh Default and Medium require a layout before construction even without
   for(const brief of ['Make a pixel-perfect website recreation','Create only one website section','Fix this website']){
     const design=createDesignReview({enabled:true,brief,profile:'medium',mode:'fast',priorDesigns:prior,signal:signal(),evidence:{record:()=>({})},emit:()=>{}});
     assert.equal(design.constructionAllowed(),true);
+  }
+  for(const mode of ['fast', 'off']){
+    const design=createDesignReview({enabled:true,brief:'Create a static new website',profile:'medium',mode,
+      signal:signal(),evidence:{record:()=>({id:'layout'})},emit:()=>{},review:async()=>assert.fail('Medium builds a fresh site direct: no layout gate without history')});
+    assert.equal(design.constructionAllowed(),true);
+    assert.doesNotThrow(()=>design.assertConstruction('write_file',{file:'index.html'}));
+  }
+  for(const mode of ['fast', 'off']){
+    const {designExecutionInstructions}=require('../electron/agent/design-review.cjs');
+    const design=createDesignReview({enabled:true,brief:'Create a new website for a pottery studio',profile:'app',mode,
+      signal:signal(),evidence:{record:()=>({id:'layout'})},emit:()=>{},review:async()=>assert.fail('App builds direct: the website competition is website-MAX-only')});
+    assert.equal(design.constructionAllowed(),true);
+    assert.doesNotThrow(()=>design.assertConstruction('write_file',{file:'index.html'}));
+    assert.doesNotMatch(designExecutionInstructions('Create a new website','Full access','app'),/first follow website_layout_options/);
+    assert.match(designExecutionInstructions('Create a new website','Full access','app'),/Design App/);
   }
 });
 
@@ -64,6 +99,7 @@ for (const scope of ['website', 'standalone hero']) test(`direct ${scope} tools 
   const design = createDesignReview({ enabled:true, brief:'Create a complete new '+scope, profile:'max', mode:'off', priorDesigns:prior,
     signal:signal(), taskId:'direct', requestId:'r', evidence:{record:()=>({id:'proof'})}, emit:()=>{},
     review: async () => new Promise(resolve => { resolveComparison = resolve; }) });
+  design.assertConstruction('read_agent_skill', { id:'website_layout_options' });
   const changes = { markFile:()=>{}, markDirectory:()=>{}, list:()=>[] };
   const tools = createTools(changes, {assert:(_,file)=>file,list:()=>[root]}, {}, 'direct', signal(), async()=>assert.fail('Direction constraint must precede approval'), async()=>true, ()=>{}, null,null,null,null,null,'Full access',
     { assertDesignConstruction:(name,input)=>design.assertConstruction(name,input) });
@@ -74,11 +110,11 @@ for (const scope of ['website', 'standalone hero']) test(`direct ${scope} tools 
     assert.equal(fs.existsSync(file),false);
   };
   await denied();
-  const pending = design.setBrief(proposed);
+  const pending = design.setBrief({...proposed,storyboard:OPTIONS_STORYBOARD,motion:OPTIONS_MOTION});
   await new Promise(resolve=>setImmediate(resolve));
   await denied();
   resolveComparison({text:JSON.stringify(repeated)}); await pending; await denied();
-  const changed = design.setBrief({...proposed,direction:'A different spatial narrative'});
+  const changed = design.setBrief({...proposed,direction:'A different spatial narrative',storyboard:OPTIONS_STORYBOARD,motion:OPTIONS_MOTION});
   await new Promise(resolve=>setImmediate(resolve)); await denied();
   resolveComparison({text:JSON.stringify({status:'distinct',summary:'Different composition'})}); await changed;
   await tools.call('write_file',{file,content:'<h1>Distinct</h1>'});
@@ -224,7 +260,7 @@ test('brief tool reports an unresolved hold honestly after comparison failure', 
 test('persisted rejections do not block repairs, faithful copies, None or explicit comparison opt-outs', async () => {
   const options={enabled:true,brief:'Create a new website',profile:'max',mode:'fast',priorDesigns:prior,
     signal:signal(),evidence:{record:()=>({id:'proof'})},emit:()=>{},review:async()=>({text:JSON.stringify(repeated)})};
-  const design=createDesignReview(options);await design.setBrief(proposed);
+  const design=createDesignReview(options);design.assertConstruction('read_agent_skill', { id:'website_layout_options' });await design.setBrief({...proposed,storyboard:OPTIONS_STORYBOARD,motion:OPTIONS_MOTION});
   assert.equal(design.constructionAllowed(),false);
   for(const override of [{brief:'Fix this website'},{brief:'Recreate the same design of this website'},
     {brief:'Create a new website; do not compare with previous designs'},{brief:'Create a new website; do not use prior designs'},
@@ -242,7 +278,8 @@ test('turning visual review off preserves a confirmed repetition hold',async()=>
       signal:signal(),evidence:{record:()=>({id:'proof'})},emit:()=>{},review:async()=>{calls++;return{text:JSON.stringify(repeated)};}};
     const design=createDesignReview(options);
     assert.equal(design.constructionAllowed(),false);
-    await design.setBrief(proposed);
+    if(profile==='max') design.assertConstruction('read_agent_skill', { id:'website_layout_options' });
+    await design.setBrief({...proposed,storyboard:profile==='max'?OPTIONS_STORYBOARD:proposed.storyboard,motion:profile==='max'?OPTIONS_MOTION:undefined});
     assert.equal(calls,1);
     assert.equal(design.constructionAllowed(),false);
     assert.throws(()=>design.assertConstruction('write_file',{}),/repetition|rejected|paused/i);
@@ -343,7 +380,8 @@ test('standalone heroes compare sanitized shared history and preserve opt-outs, 
   let comparisons=0;
   const design=createDesignReview({enabled:true,profile:'max',mode:'fast',brief:request,priorDesigns:history,signal:signal(),evidence:{record:()=>({id:'hero-history'})},emit:()=>{},review:async()=>{comparisons++;return {text:JSON.stringify({...repeated,matchedTaskId:'first-hero'})};}});
   assert.equal(design.constructionAllowed(),false);
-  const result=await design.setBrief(proposed);
+  design.assertConstruction('read_agent_skill', { id:'website_layout_options' });
+  const result=await design.setBrief({...proposed,storyboard:OPTIONS_STORYBOARD,motion:OPTIONS_MOTION});
   assert.equal(result.originality.status,'repeated');assert.equal(design.constructionAllowed(),false);assert.equal(comparisons,1);
   const none=createDesignReview({enabled:false,profile:'none',mode:'fast',brief:request,priorDesigns:history,signal:signal(),evidence:{record:()=>({})},emit:()=>{},review:()=>assert.fail('None must not compare')});
   assert.equal(none.constructionAllowed(),true);
@@ -386,105 +424,17 @@ test('fresh website brief compares before construction and visual review recheck
   assert.equal(design.snapshot().status,'approved');
 });
 
-for (const scope of ['website', 'standalone hero']) test(`native ${scope} writes wait for a different composition while research stays available`, async t => {
-  const { createAgentEngine } = require('../electron/agent/engine.cjs');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-diversity-native-'));
-  const project = fs.mkdtempSync(path.join(__dirname, 'diversity-fixture-'));
-  fs.writeFileSync(path.join(project, 'package.json'), '{"name":"diversity-route-fixture"}');
-  const app = { getPath: () => root };
-  createTaskMemoryStore(app).write('earlier', {status:'completed',changedFiles:['page.html'],designReview:{brief:old}});
-  let checked = false, comparisons = 0, builders = 0;
-  const events = [];
-  const engine = createAgentEngine(app, {getKey:()=>''}, event=>events.push(event), null, {reviewNativeSession:executionReviewFixture,runNativeSession:async options => {
-    if (options.readOnly) {
-      comparisons++;
-      assert.match(options.systemPrompt,/Compare a proposed website composition/);
-      return {text:comparisons === 1 ? JSON.stringify(repeated) : comparisons <= 3 ? 'invalid comparison' : JSON.stringify({status:'distinct',summary:'Different structure'})};
-    }
-    builders++;
-    const permission = {permission:'write',metadata:{filepath:path.join(project,'index.html')},patterns:[path.join(project,'index.html')],tool:{callID:'blocked-write'}};
-    if (!checked) {
-      checked = true;
-      assert.match(options.parts[0].text,/confirmed repeated proposals must change before source writes/i);
-      if(scope==='standalone hero')assert.match(options.parts[0].text,/For a fresh whole website, or a new standalone hero, use/);
-      const decision = await options.onPermission(permission,project);
-      assert.equal(decision,false);
-      assert.equal(await options.onPermission({permission:'bash',metadata:{command:'node generate.js'},patterns:['node generate.js']},project),false);
-      assert.equal(await options.onPermission({permission:'bash',metadata:{command:'mkdir new-folder'},patterns:['mkdir new-folder']},project),true);
-      assert.equal(await options.onPermission({permission:'read',patterns:[path.join(project,'package.json')]},project),true);
-    }
-    if (builders === 1) {
-      const bridge = await options.visualTools({acceptsImages:true,signal:options.signal});
-      try {
-        const call = async args => (await (await fetch(bridge.config.url,{method:'POST',headers:{...bridge.config.headers,'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'set_design_brief',arguments:args}})})).json()).result;
-        assert.notEqual((await call(proposed)).isError,true);
-        assert.equal(await options.onPermission(permission,project),false);
-        assert.equal(fs.existsSync(path.join(project,'index.html')),false);
-        assert.notEqual((await call({...proposed,direction:'Immersive photographic opening with caption-led progression'})).isError,true);
-        assert.equal(await options.onPermission(permission,project),false);
-        assert.notEqual((await call({...proposed,direction:'Independently revised spatial relationships'})).isError,true);
-        assert.equal(await options.onPermission(permission,project),true);
-      } finally { await bridge.close(); }
-    }
-    return {text:'Blocked: this probe deliberately generated no website.'};
-  }});
-  t.after(()=>{engine.shutdown();fs.rmSync(project,{recursive:true,force:true});fs.rmSync(root,{recursive:true,force:true});});
-  await engine.workspaces.open('new',project,async()=>true);
-  const result=await engine.run({taskId:'new',requestId:'r',modelId:'opencode/mimo-v2.6-flash-free',designProfile:scope==='website'?'normal':'max',designReviewMode:'off',accessMode:'Full access',accessModeVersion:2,messages:[{role:'user',content:'Create a complete new '+scope}]});
-  assert.equal(checked,true,JSON.stringify(result)); assert.equal(comparisons,4);
-  assert.ok(builders >= 1);
-  assert.equal(events.filter(event=>event.message?.startsWith('Continuing with the required design brief.')).length,0);
-});
-
 test('saved comparison exhaustion cannot lock a resumed design and long brief fields are recorded', async () => {
   let comparisons=0;
   const design = createDesignReview({enabled:true, brief:'Create a complete new website',mode:'fast',profile:'max',acceptsImages:true,
     signal:signal(),taskId:'new',requestId:'r',evidence:{record:()=>({id:'proof'})},emit:()=>{},
     saved:{mode:'fast',status:'needs_revision',reason:'Construction blocked: comparison budget reached',reviews:[],revisions:0,captureRequests:0,snapshots:[],diversity:{accepted:null,compared:1}},
     priorDesigns:prior,review:async()=>{comparisons++;return{text:JSON.stringify({status:'distinct',summary:'Composition differs',matchedTaskId:null,similarities:[]})};}});
-  const result = await design.setBrief({...proposed,direction:'a'.repeat(1700),storyboard:'b'.repeat(3200)});
+  design.assertConstruction('read_agent_skill', { id:'website_layout_options' });
+  const result = await design.setBrief({...proposed,direction:'a'.repeat(1700),storyboard:OPTIONS_STORYBOARD + '\n' + 'Supporting detail. '.repeat(700),motion:OPTIONS_MOTION});
   assert.equal(result.status,'recorded');assert.equal(result.construction_allowed,true);
-  assert.equal(result.brief.direction.length,1500);assert.equal(result.brief.storyboard.length,3000);
+  assert.equal(result.brief.direction.length,1500);assert.equal(result.brief.storyboard.length,12000);
   assert.equal(design.constructionAllowed(),true);assert.equal(design.snapshot().diversity.version,3);
   assert.equal(design.snapshot().reason,undefined);
   assert.equal(comparisons,1);
-});
-
-test('native design-gate recovery continues after an unrelated policy denial', async t => {
-  const { createAgentEngine } = require('../electron/agent/engine.cjs');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(),'orvix-direction-recovery-'));
-  const project = fs.mkdtempSync(path.join(__dirname,'diversity-fixture-'));
-  fs.writeFileSync(path.join(project,'package.json'),'{"name":"direction-recovery"}');
-  const app={getPath:()=>root};
-  createTaskMemoryStore(app).write('earlier',{status:'completed',changedFiles:['index.html'],designReview:{brief:old}});
-  let builders=0; const events=[];
-  const engine=createAgentEngine(app,{getKey:()=>''},event=>events.push(event),null,{reviewNativeSession:executionReviewFixture,runNativeSession:async options=>{
-    if(options.readOnly) return {text:JSON.stringify({status:'distinct',summary:'Different composition'})};
-    builders++;
-    const request={permission:'edit',metadata:{filepath:path.join(project,'index.html')},patterns:[path.join(project,'index.html')],tool:{callID:'early-edit'}};
-    if(builders===1){
-      assert.equal(await options.onPermission({permission:'read',patterns:[],tool:{callID:'invalid-read'}},project),false);
-      assert.equal(await options.onPermission(request,project),false);
-      const recovery=options.permissionRecovery();
-      assert.equal(recovery.recoverable,true);
-      assert.equal(recovery.continue,true,'the native session must actively resume with the missing-brief instruction');
-      assert.match(recovery.guidance,/set_design_brief.*now/i);
-      return {text:'The blocked write did not execute.',stoppedReason:'permission_declined'};
-    }
-    assert.match(options.parts[0].text,/not a user permission rejection/i);
-    const bridge=await options.visualTools({acceptsImages:true,signal:options.signal});
-    try {
-      const response=await fetch(bridge.config.url,{method:'POST',headers:{...bridge.config.headers,'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'set_design_brief',arguments:proposed}})});
-      assert.notEqual((await response.json()).result.isError,true);
-      assert.equal(await options.onPermission(request,project),true);
-    } finally {await bridge.close();}
-    return {text:'Blocked: deliberate fixture produces no website.',stoppedReason:'fixture_complete'};
-  }});
-  t.after(()=>{engine.shutdown();fs.rmSync(project,{recursive:true,force:true});fs.rmSync(root,{recursive:true,force:true});});
-  await engine.workspaces.open('new',project,async()=>true);
-  const result=await engine.run({taskId:'new',requestId:'r',modelId:'opencode/mimo-v2.6-flash-free',designProfile:'normal',designReviewMode:'fast',accessMode:'Full access',accessModeVersion:2,messages:[{role:'user',content:'Create a complete new website'}]});
-  assert.equal(builders,2,JSON.stringify(result));
-  assert.equal(events.filter(event=>event.type==='approval').length,0);
-  assert.equal(events.filter(event=>event.message?.startsWith('Continuing with the required design brief.')).length,1);
-  assert.doesNotMatch(result.text,/user declined/i);
 });

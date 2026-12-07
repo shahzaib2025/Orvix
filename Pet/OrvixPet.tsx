@@ -185,7 +185,6 @@ export default function OrvixPet({
   const [eyeLook, setEyeLook] = useState({ x: 0, y: 0 });
   const [isCuriousTracking, setIsCuriousTracking] = useState(false);
   const [particles, setParticles] = useState<Particle[]>([]);
-  const [audioPhase, setAudioPhase] = useState(0);
   const [clickEffectLabel, setClickEffectLabel] = useState<string | null>(null);
   const [isSpinning, setIsSpinning] = useState(false);
   const [isBouncing, setIsBouncing] = useState(false);
@@ -303,15 +302,6 @@ export default function OrvixPet({
     return () => clearTimeout(timer);
   }, [pose, mood, isSpinning]);
 
-  // Audio wave pulse animation loop for speaking/listening
-  useEffect(() => {
-    if (!isSpeaking && mood !== "speaking" && mood !== "listening" && mood !== "working") return;
-    const id = setInterval(() => {
-      setAudioPhase((p) => (p + 2) % 360);
-    }, 60);
-    return () => clearInterval(id);
-  }, [mood, isSpeaking]);
-
   // Mood change reactions
   useEffect(() => {
     if (mood === "done") spawnParticles("star", 9, ["#34d399", "#a7f3d0", "#fde047", "#6ee7b7"]);
@@ -338,15 +328,6 @@ export default function OrvixPet({
     }, 66);
     return () => clearInterval(id);
   }, [particles.length]);
-
-  // Sleep Zzz particles
-  useEffect(() => {
-    if (pose !== "sleep") return;
-    const id = setInterval(() => {
-      spawnParticles("zzz", 1, ["#818cf8", "#a5b4fc", "#c7d2fe"]);
-    }, 1900);
-    return () => clearInterval(id);
-  }, [pose, spawnParticles]);
 
   // Interactive funny clicks (Single click, Double click bounce, Multi-click dizzy spin!)
   const handleClick = useCallback(() => {
@@ -463,6 +444,22 @@ export default function OrvixPet({
           0%, 100% { transform: translateY(0px); }
           50%      { transform: translateY(-3.5px); }
         }
+        @keyframes petZzzFloat {
+          0% {
+            opacity: 0;
+            transform: translate3d(0, 0, 0) scale(0.6);
+          }
+          25% {
+            opacity: 0.95;
+          }
+          75% {
+            opacity: 0.65;
+          }
+          100% {
+            opacity: 0;
+            transform: translate3d(14px, -32px, 0) scale(1.2);
+          }
+        }
         @keyframes gptHatDescend {
           0%   { transform: translateX(-50%) translateY(-38px) scale(1.22) rotate(-4deg); opacity: 0; }
           55%  { transform: translateX(-50%) translateY(3.5px) scale(1.05, 0.93) rotate(2deg); opacity: 1; }
@@ -488,6 +485,16 @@ export default function OrvixPet({
         @keyframes gptSniperLaser {
           0%, 100% { opacity: 0.35; width: 65px; }
           50%      { opacity: 0.95; width: 105px; }
+        }
+        @keyframes gptMouthTalk {
+          0%, 100% { transform: scale(1, 1.417); }
+          12.5%    { transform: scale(1.183, 1.295); }
+          25%      { transform: scale(1.259, 1); }
+          37.5%    { transform: scale(1.183, 0.705); }
+          50%      { transform: scale(1, 0.583); }
+          62.5%    { transform: scale(0.817, 0.705); }
+          75%      { transform: scale(0.741, 1); }
+          87.5%    { transform: scale(0.817, 1.295); }
         }
       `}</style>
 
@@ -1194,11 +1201,13 @@ export default function OrvixPet({
               style={{
                 position: "absolute",
                 bottom: 18,
-                width: 10 + (Math.sin(audioPhase * 0.1) + 1) * 3.5,
-                height: 3.5 + (Math.cos(audioPhase * 0.1) + 1) * 2.5,
+                width: 13.5,
+                height: 6,
                 borderRadius: 7,
                 background: "#0f172a",
-                transition: "all 0.08s ease",
+                transformOrigin: "center bottom",
+                animation: "gptMouthTalk 1.88s ease-in-out infinite",
+                willChange: "transform",
               }}
             />
           ) : mood === "angry" ? (
@@ -1215,6 +1224,66 @@ export default function OrvixPet({
           ) : null}
         </div>
       </div>
+
+      {/* Hardware-accelerated CSS Zzz when sleeping (0% JS CPU & 0 React re-renders) */}
+      {pose === "sleep" && (
+        <div
+          style={{
+            position: "absolute",
+            top: 24,
+            right: 28,
+            pointerEvents: "none",
+            zIndex: 25,
+          }}
+          aria-hidden="true"
+        >
+          <span
+            style={{
+              position: "absolute",
+              fontFamily: "'DM Sans', 'Segoe UI', sans-serif",
+              fontWeight: 800,
+              fontSize: 11,
+              color: "#a5b4fc",
+              textShadow: "0 0 8px rgba(165, 180, 252, 0.45)",
+              opacity: 0,
+              animation: "petZzzFloat 2.6s cubic-bezier(0.25, 0.6, 0.35, 1) infinite",
+              animationDelay: "0s",
+            }}
+          >
+            z
+          </span>
+          <span
+            style={{
+              position: "absolute",
+              fontFamily: "'DM Sans', 'Segoe UI', sans-serif",
+              fontWeight: 800,
+              fontSize: 13,
+              color: "#a5b4fc",
+              textShadow: "0 0 8px rgba(165, 180, 252, 0.45)",
+              opacity: 0,
+              animation: "petZzzFloat 2.6s cubic-bezier(0.25, 0.6, 0.35, 1) infinite",
+              animationDelay: "0.85s",
+            }}
+          >
+            z
+          </span>
+          <span
+            style={{
+              position: "absolute",
+              fontFamily: "'DM Sans', 'Segoe UI', sans-serif",
+              fontWeight: 800,
+              fontSize: 16,
+              color: "#c7d2fe",
+              textShadow: "0 0 8px rgba(199, 210, 254, 0.45)",
+              opacity: 0,
+              animation: "petZzzFloat 2.6s cubic-bezier(0.25, 0.6, 0.35, 1) infinite",
+              animationDelay: "1.7s",
+            }}
+          >
+            Z
+          </span>
+        </div>
+      )}
 
       {/* Floating Dynamic Stardust & Particle Effects */}
       {particles.map((p) => (

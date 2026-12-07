@@ -1,6 +1,126 @@
 // Web Audio engine for Orvix Voice Sessions
 // Handles 16kHz PCM capture (microphone) via AudioWorklet and 24kHz PCM playback queue.
-import { SpeechActivityDetector } from "./speechActivity";
+import { analyzeSpeechFrame, SpeechActivityDetector } from "./speechActivity";
+
+export const DEFAULT_PLAYBACK_LEAD_SECONDS = 0.03;
+export const PLAYBACK_LEAD_SECONDS = 0.18;
+// Streaming providers send ~1s of PCM per chunk, so the source queue empties
+// between chunks. A drained callback must describe real silence, not a gap.
+export const PLAYBACK_DRAIN_SETTLE_MS = 450;
+
+export type MicTimingOptions = {
+  silenceMs?: number;
+  gateSilence?: boolean;
+  preRollMs?: number;
+  hangoverMs?: number;
+  initialOpenMs?: number;
+  onSilencePause?: () => void;
+};
+
+/**
+ * Buffers up to `preRollMs` of silence locally and pauses upstream PCM streaming
+ * after `hangoverMs` of inactivity, flushing pre-roll cleanly on speech onset so
+ * first syllables are never clipped while eliminating idle-room audio token waste.
+ */
+export class MicSilenceGate {
+  private noiseFloor = 0.002;
+  private preRoll: string[] = [];
+  private quietMs = 0;
+  private elapsedMs = 0;
+  private open = true;
+
+  constructor(
+    private readonly onPcmChunk: (base64Pcm: string) => void,
+    private readonly options: {
+      preRollMs?: number;
+      hangoverMs?: number;
+      initialOpenMs?: number;
+      onSilencePause?: () => void;
+    } = {},
+  ) {}
+
+  get isOpen(): boolean {
+    return this.open;
+  }
+
+  push(samples: Int16Array, base64Pcm: string): boolean {
+    if (!samples.length) return false;
+    const analysis = analyzeSpeechFrame(samples, this.noiseFloor, this.open);
+    const preRollMs = this.options.preRollMs ?? 400;
+    const hangoverMs = this.options.hangoverMs ?? 1200;
+    const initialOpenMs = this.options.initialOpenMs ?? 800;
+    this.elapsedMs += analysis.durationMs;
+
+    // Gate only on pure acoustic energy rather than zero-crossing/crest heuristics
+    // so soft vowels and AGC-compressed speech frames are never dropped.
+    const rmsThreshold = Math.max(0.004, this.noiseFloor * 2.5);
+    const hasEnergy = analysis.rms >= (this.open ? rmsThreshold * 0.55 : rmsThreshold);
+
+    if (!this.open && !hasEnergy) {
+      this.noiseFloor = this.noiseFloor * 0.97 + analysis.rms * 0.03;
+    }
+
+    if (hasEnergy) {
+      this.quietMs = 0;
+      if (!this.open) {
+        this.open = true;
+        for (const buffered of this.preRoll) this.onPcmChunk(buffered);
+        this.preRoll.length = 0;
+      }
+      this.onPcmChunk(base64Pcm);
+      return true;
+    }
+
+    if (this.open) {
+      this.quietMs += analysis.durationMs;
+      const limit = this.elapsedMs <= initialOpenMs ? initialOpenMs : hangoverMs;
+      if (this.quietMs >= limit) {
+        this.open = false;
+        this.quietMs = 0;
+        this.preRoll.push(base64Pcm);
+        this.trimPreRoll(analysis.durationMs, preRollMs);
+        this.options.onSilencePause?.();
+        return false;
+      }
+      this.onPcmChunk(base64Pcm);
+      return true;
+    }
+
+    this.preRoll.push(base64Pcm);
+    this.trimPreRoll(analysis.durationMs, preRollMs);
+    return false;
+  }
+
+  private trimPreRoll(chunkMs: number, preRollMs: number): void {
+    const maxChunks = Math.max(1, Math.ceil(preRollMs / Math.max(1, chunkMs)));
+    while (this.preRoll.length > maxChunks) this.preRoll.shift();
+  }
+
+  reset(): void {
+    this.preRoll.length = 0;
+    this.quietMs = 0;
+    this.elapsedMs = 0;
+    this.open = true;
+  }
+}
+
+export type PlaybackStats = {
+  chunks: number;
+  underruns: number;
+  maxLeadSec: number;
+  maxArrivalGapMs: number;
+  audioSec: number;
+};
+
+/**
+ * Keep a small cushion ahead of the AudioContext clock. Gemini delivers audio
+ * in bursts, so a 30 ms cushion underruns on normal network jitter and produces
+ * audible word-level gaps. A 180 ms cushion does not affect turn latency
+ * materially but absorbs those bursts.
+ */
+export function nextPlaybackStart(previous: number, now: number, lead = PLAYBACK_LEAD_SECONDS): number {
+  return Math.max(previous, now + lead);
+}
 
 export const inputWorklet = `
 class PcmCapture extends AudioWorkletProcessor {
@@ -61,6 +181,8 @@ export function appendTranscription(previous: string, next: string): string {
 }
 
 export class AudioEngine {
+  constructor(private readonly playbackLeadSeconds = DEFAULT_PLAYBACK_LEAD_SECONDS) {}
+
   private captureEpoch = 0;
   private microphoneStarting?: Promise<void>;
   private lastInputAt = 0;
@@ -72,9 +194,13 @@ export class AudioEngine {
   private sink: GainNode | null = null;
   private inputAnalyser: AnalyserNode | null = null;
   private outputAnalyser: AnalyserNode | null = null;
+  private playbackGain: GainNode | null = null;
   private levelSamples = new Uint8Array(1024);
   private playing = new Set<AudioBufferSourceNode>();
   private playAt = 0;
+  private lastChunkAt = 0;
+  private playbackStats: PlaybackStats = { chunks: 0, underruns: 0, maxLeadSec: 0, maxArrivalGapMs: 0, audioSec: 0 };
+  private drainTimer?: ReturnType<typeof setTimeout>;
   onPlaybackDrained?: () => void;
 
   get hasMicrophone(): boolean {
@@ -92,6 +218,10 @@ export class AudioEngine {
   }
   get hasPlayback(): boolean { return this.playing.size > 0; }
 
+  setMicrophoneEnabled(enabled: boolean): void {
+    for (const track of this.media?.getAudioTracks() ?? []) track.enabled = enabled;
+  }
+
   get audioContext(): AudioContext | null {
     return this.context;
   }
@@ -106,13 +236,13 @@ export class AudioEngine {
     return this.context;
   }
 
-  async enableMicrophone(onPcmChunk: (base64Pcm: string) => void, onActivity?: (activity: "start" | "end") => void, timing?:{silenceMs:number}): Promise<void> {
+  async enableMicrophone(onPcmChunk: (base64Pcm: string) => void, onActivity?: (activity: "start" | "end") => void, timing?: MicTimingOptions): Promise<void> {
     if(this.microphoneStarting)return this.microphoneStarting;
     const pending=this.startMicrophone(onPcmChunk,onActivity,timing);
     this.microphoneStarting=pending;
     try {await pending;}finally{if(this.microphoneStarting===pending)this.microphoneStarting=undefined;}
   }
-  private async startMicrophone(onPcmChunk: (base64Pcm: string) => void, onActivity?: (activity: "start" | "end") => void, timing?:{silenceMs:number}): Promise<void> {
+  private async startMicrophone(onPcmChunk: (base64Pcm: string) => void, onActivity?: (activity: "start" | "end") => void, timing?: MicTimingOptions): Promise<void> {
     if(this.media?.getAudioTracks().some(track=>track.readyState==='live')&&this.capture&&!this.captureError&&this.context?.state==='running'&&Date.now()-this.lastInputAt<2000)return;
     const epoch=++this.captureEpoch;
     const context = await this.ensureContext();
@@ -150,11 +280,27 @@ export class AudioEngine {
       this.sink.gain.value = 0;
 
       const detector = onActivity ? new SpeechActivityDetector(timing?.silenceMs) : null;
+      const gate = timing?.gateSilence
+        ? new MicSilenceGate(onPcmChunk, {
+            preRollMs: timing.preRollMs,
+            hangoverMs: timing.hangoverMs,
+            initialOpenMs: timing.initialOpenMs,
+            onSilencePause: timing.onSilencePause,
+          })
+        : null;
       this.capture.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
         if(epoch!==this.captureEpoch)return;
         this.lastInputAt=Date.now();
-        const activity = detector?.push(new Int16Array(event.data));
-        try{if(activity)onActivity?.(activity);onPcmChunk(toBase64(event.data));}catch{this.captureError='Microphone transmission failed.';}
+        const samples = new Int16Array(event.data);
+        const activity = detector?.push(samples);
+        try {
+          if (activity) onActivity?.(activity);
+          const b64 = toBase64(event.data);
+          if (gate) gate.push(samples, b64);
+          else onPcmChunk(b64);
+        } catch {
+          this.captureError='Microphone transmission failed.';
+        }
       };
       this.capture.onprocessorerror=()=>{if(epoch===this.captureEpoch)this.captureError='Microphone capture failed.';};
 
@@ -196,21 +342,41 @@ export class AudioEngine {
       this.outputAnalyser = context.createAnalyser();
       this.outputAnalyser.fftSize = 1024;
       this.outputAnalyser.smoothingTimeConstant = 0.75;
-      this.outputAnalyser.connect(context.destination);
+      this.playbackGain = context.createGain();
+      this.playbackGain.gain.value = 1;
+      this.outputAnalyser.connect(this.playbackGain);
+      this.playbackGain.connect(context.destination);
     }
 
     source.connect(this.outputAnalyser);
     source.onended = () => {
-      if (this.playing.delete(source) && this.playing.size === 0) this.onPlaybackDrained?.();
+      if (!this.playing.delete(source) || this.playing.size > 0) return;
+      clearTimeout(this.drainTimer);
+      this.drainTimer = setTimeout(() => {
+        this.drainTimer = undefined;
+        if (this.playing.size === 0) this.onPlaybackDrained?.();
+      }, PLAYBACK_DRAIN_SETTLE_MS);
     };
     this.playing.add(source);
 
-    this.playAt = Math.max(this.playAt, context.currentTime + 0.03);
-    const scheduledAt = Date.now() + Math.max(0, this.playAt - context.currentTime) * 1000;
+    const now = context.currentTime;
+    const wallNow = Date.now();
+    clearTimeout(this.drainTimer); this.drainTimer = undefined;
+    if (this.lastChunkAt > 0) {
+      this.playbackStats.maxArrivalGapMs = Math.max(this.playbackStats.maxArrivalGapMs, wallNow - this.lastChunkAt);
+    }
+    this.lastChunkAt = wallNow;
+    if (this.playAt > 0 && this.playAt <= now + 0.01) this.playbackStats.underruns++;
+    this.playbackStats.chunks++;
+    this.playbackStats.audioSec += buffer.duration;
+
+    const startAt = nextPlaybackStart(this.playAt, now, this.playbackLeadSeconds);
+    this.playbackStats.maxLeadSec = Math.max(this.playbackStats.maxLeadSec, startAt - now);
+    const scheduledAt = Date.now() + Math.max(0, startAt - now) * 1000;
     const firstSound = onStart ? samples.findIndex(sample => Math.abs(sample) > 0.001) : -1;
-    source.start(this.playAt);
+    source.start(startAt);
     if (onStart && firstSound >= 0) {
-      const onset = this.playAt + firstSound / buffer.sampleRate;
+      const onset = startAt + firstSound / buffer.sampleRate;
       // Audio-clock onset, not PCM arrival or generation completion. A paused
       // context cannot authorize dispatch, and cleared sources cannot fire late.
       const check = () => {
@@ -220,11 +386,21 @@ export class AudioEngine {
       };
       setTimeout(check, Math.max(0, (onset - context.currentTime) * 1000));
     }
-    this.playAt += buffer.duration;
+    this.playAt = startAt + buffer.duration;
     return scheduledAt;
   }
 
+  getPlaybackStats(): PlaybackStats {
+    return { ...this.playbackStats };
+  }
+
+  resetPlaybackStats(): void {
+    this.playbackStats = { chunks: 0, underruns: 0, maxLeadSec: 0, maxArrivalGapMs: 0, audioSec: 0 };
+    this.lastChunkAt = 0;
+  }
+
   clearPlayback(): void {
+    clearTimeout(this.drainTimer); this.drainTimer = undefined;
     for (const source of this.playing) {
       try {
         source.stop();
@@ -234,6 +410,21 @@ export class AudioEngine {
     }
     this.playing.clear();
     this.playAt = 0;
+    this.resetPlaybackStats();
+  }
+
+  /**
+   * Local speech detection can duck the assistant immediately without
+   * cancelling the provider's turn. A confirmed provider interruption still
+   * clears the queued audio.
+   */
+  duckPlayback(ducked: boolean): void {
+    if (!this.playbackGain || !this.context) return;
+    const target = ducked ? 0.18 : 1;
+    const now = this.context.currentTime;
+    const gain = this.playbackGain.gain;
+    gain.cancelScheduledValues(now);
+    gain.setTargetAtTime(target, now, 0.035);
   }
 
   getAudioLevel(): number {
@@ -276,6 +467,7 @@ export class AudioEngine {
     this.captureEpoch++;
     this.clearPlayback();this.releaseMicrophone();this.captureError="";
     if(this.outputAnalyser){this.outputAnalyser.disconnect();this.outputAnalyser=null;}
+    if(this.playbackGain){this.playbackGain.disconnect();this.playbackGain=null;}
     if (this.context) {
       void this.context.close();
       this.context = null;

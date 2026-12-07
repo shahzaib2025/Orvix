@@ -5,9 +5,9 @@ function validateWorkflow(steps) {
     if (['click', 'fill', 'check', 'select', 'press', 'hover', 'scroll'].includes(step.action) && !String(step.selector ?? '').trim()) throw new Error('An interaction needs an exact selector.');
     if (step.action === 'assert') {
       const check = step.assertion;
-      if (!check || !['text', 'value', 'checked', 'visible', 'hidden', 'attribute', 'storage', 'url'].includes(check.kind)) throw new Error('Choose a supported state assertion.');
+      if (!check || !['text', 'value', 'checked', 'visible', 'hidden', 'attribute', 'storage', 'url', 'count'].includes(check.kind)) throw new Error('Choose a supported state assertion.');
       if (!['storage', 'url'].includes(check.kind) && !String(check.selector ?? '').trim()) throw new Error('A DOM assertion needs a selector.');
-      if (['text', 'value', 'attribute', 'storage', 'url'].includes(check.kind) && check.expected === undefined) throw new Error('Provide an explicit expected state.');
+      if (['text', 'value', 'attribute', 'storage', 'url', 'count'].includes(check.kind) && check.expected === undefined) throw new Error('Provide an explicit expected state.');
       if (check.kind === 'text' && !String(check.expected).trim()) throw new Error('A text assertion cannot be empty.');
       if (check.kind === 'checked' && typeof check.expected !== 'boolean') throw new Error('Expected checked state must be boolean.');
       if (check.kind === 'attribute' && !String(check.attribute ?? '').trim()) throw new Error('Name the attribute to check.');
@@ -36,19 +36,20 @@ async function runBrowserWorkflow(page, steps, { signal, localUrl }) {
       else if (step.action === 'assert') {
         assertionCount++;
         const check = step.assertion, element = check.selector ? page.locator(check.selector) : null;
-        if (element && await element.count() > 1) throw new Error('Assertion selector is ambiguous.');
+        if (check.kind !== 'count' && element && await element.count() > 1) throw new Error('Assertion selector is ambiguous.');
         const deadline = Date.now() + Math.min(10000, Math.max(100, Number(check.timeout_ms) || 3000));
         let actual, passed = false;
         do {
-          if (signal.aborted) throw new Error('Task cancelled.');
+          if (signal?.aborted) throw new Error('Task cancelled.');
           if (check.kind === 'text') actual = await element.textContent({ timeout: Math.max(100, deadline - Date.now()) });
           else if (check.kind === 'value') actual = await element.inputValue({ timeout: Math.max(100, deadline - Date.now()) });
           else if (check.kind === 'checked') actual = await element.isChecked({ timeout: Math.max(100, deadline - Date.now()) });
           else if (check.kind === 'visible' || check.kind === 'hidden') actual = await element.isVisible();
           else if (check.kind === 'attribute') actual = await element.getAttribute(check.attribute, { timeout: Math.max(100, deadline - Date.now()) });
           else if (check.kind === 'storage') actual = await page.evaluate(({ key, area }) => (area === 'session' ? sessionStorage : localStorage).getItem(key), { key: check.key, area: check.area });
+          else if (check.kind === 'count') actual = await element.count();
           else actual = page.url();
-          passed = check.kind === 'visible' ? actual === true : check.kind === 'hidden' ? actual === false : check.kind === 'text' && check.contains === true ? String(actual).includes(String(check.expected)) : actual === check.expected;
+          passed = check.kind === 'visible' ? actual === true : check.kind === 'hidden' ? actual === false : check.kind === 'count' ? actual === Number(check.expected) : check.kind === 'text' && check.contains === true ? String(actual).includes(String(check.expected)) : actual === check.expected;
           if (passed || Date.now() >= deadline) break;
           await page.waitForTimeout(100);
         } while (Date.now() <= deadline);

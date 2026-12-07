@@ -54,9 +54,10 @@ export function completionEvidence(turn: TaskPresentation) {
   if (!checks.length && (files.length || verification?.status === "not_run" || verification?.status === "passed")) issues.push("No current verification checks were recorded.");
   if (verification?.status === "not_run" && verification.reason) issues.push(verification.reason);
   const clean = verification?.status === "passed" && passed > 0 && !failed && !unconfirmed && !verification.executionPending && !unresolved.length;
-  const stopped = turn.status === "error" || ["failed", "cancelled", "interrupted"].includes(turn.runState?.status ?? "");
-  const title = stopped ? turn.runState?.status === "cancelled" ? "Run stopped" : "Run needs attention"
-    : issues.length ? "Finished · review needed" : clean ? "Recorded checks passed" : files.length ? "Changes ready to review" : "Reply ready";
+  const stalled = turn.runState?.stalled === true;
+  const stopped = turn.status === "error" || stalled || ["failed", "cancelled", "interrupted"].includes(turn.runState?.status ?? "");
+  const title = stalled ? "Run stopped - no progress" : stopped ? turn.runState?.status === "cancelled" ? "Run stopped" : "Run needs attention"
+    : issues.length ? "Finished - review needed" : clean ? "Recorded checks passed" : files.length ? "Changes ready to review" : "Reply ready";
   return { title, tone: stopped || failed || verification?.status === "failed" ? "error" : issues.length ? "attention" : clean ? "success" : "neutral",
     files, passed, failed, unconfirmed, issues, verification,
     report, changesRecorded: report !== null,
@@ -64,9 +65,36 @@ export function completionEvidence(turn: TaskPresentation) {
     limited: Boolean(report?.comparisonsLimited || files.some(file => !file.binary && file.diffAvailable === false)) };
 }
 
+// The completion card is a review surface, not a receipt for every reply.
+// Show it only when the turn produced files, real check evidence, or a
+// verification outcome that has something to report. A greeting, an ordinary
+// chat reply, or a stopped run with no evidence gets no card.
+export function completionCardVisible(turn: TaskPresentation) {
+  const result = completionEvidence(turn);
+  const verification = result.verification;
+  return result.files.length > 0
+    || (verification?.checks?.length ?? 0) > 0
+    || verification?.status === "failed"
+    || verification?.status === "not_run"
+    || Boolean(verification?.designReview && verification.designReview.status !== "not_needed");
+}
+
+// Avoid an empty "Files and check details" disclosure: only render it when
+// there are file changes or verification content that can actually appear.
+export function completionDetailsAvailable(turn: TaskPresentation) {
+  const result = completionEvidence(turn);
+  const verification = result.verification;
+  return Boolean(result.report?.changes.length
+    || verification?.checks?.length
+    || verification?.status === "failed"
+    || verification?.status === "not_run"
+    || (verification?.designReview && verification.designReview.status !== "not_needed")
+    || verification?.usageStages?.length);
+}
+
 function toolStage(tool: Pick<AgentToolActivity, "name" | "input" | "detail">) {
   const name = tool.name.split(/[./]/).at(-1) ?? tool.name;
-  if (/^(?:verify_work|run_checks|run_tests|typecheck|build_project)$/.test(name)) return { stage: "checking", label: "Checking results" };
+  if (/^(?:verify|verify_work|run_checks|run_tests|typecheck|build_project)$/.test(name)) return { stage: "checking", label: "Checking results" };
   if (/^(?:write|edit|apply_patch|apply_edit|apply_patch_batch|write_file|delete_file|semantic_rename)$/.test(name)) return { stage: "editing", label: "Editing files" };
   if (/^(?:bash|shell|execute_command|run_command|run_computer_command)$/.test(name)) {
     let command = tool.detail;
@@ -92,7 +120,9 @@ export function taskProgress(turn?: TaskPresentation, waiting?: "permission" | "
   if (tool) return { ...toolStage(tool), detail: tool.detail };
   if (turn.runState?.activeTool) return { ...toolStage({ ...turn.runState.activeTool, input: "", detail: "" }), detail: "" };
   const phase = turn.runState?.phase ?? "";
+  if (/waiting for workspace/i.test(phase)) return { stage: "waiting", label: "Waiting for workspace", detail: "Another Orvix task is writing this project." };
   if (/^(?:write|edit|apply_patch|apply_edit|apply_patch_batch|write_file|delete_file|semantic_rename|read|read_file|read_file_range|read_file_ranges|grep|glob|search_files|search_content|list|list_directory|find_symbol|semantic_code|bash|shell|execute_command|run_command|run_computer_command|verify_work|run_checks|run_tests)$/.test(phase)) return { ...toolStage({ name: phase, input: "", detail: "" }), detail: phase };
+  if (/^stalled$|no progress/i.test(phase)) return { stage: "attention", label: "No progress detected", detail: "Stopping with a summary." };
   if (/verif|checking|testing|type.?check|building/i.test(phase)) return { stage: "checking", label: "Checking results", detail: phase };
   if (/waiting|connect|retry|recover/i.test(phase)) return { stage: "working", label: /connect/i.test(phase) ? "Connecting" : /recover|retry/i.test(phase) ? "Recovering the run" : "Waiting for the provider", detail: phase };
   return { stage: "thinking", label: "Thinking", detail: "" };

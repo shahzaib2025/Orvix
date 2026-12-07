@@ -1,7 +1,7 @@
 .agent-workspace-frame { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; background: #191a1b; color: #eae9e5; font-family: Inter, "Segoe UI", sans-serif; }
 .agent-workspace-frame > .agent-dashboard { flex: 1; height: auto; min-height: 0; }
 .agent-workspace-frame .agent-dashboard:is(.changes-maximized,.file-panel-expanded) > :is(.agent-toolbar,.agent-thread-shell,.agent-empty-state) { visibility: hidden; pointer-events: none; }
-.agent-completion-card { min-width: 0; margin: 14px 0 0; overflow: hidden; border: 1px solid #ffffff12; border-radius: 12px; background: #ffffff02; }
+.agent-completion-card { min-width: 0; margin: 14px 0 0; overflow: hidden; border: 1px solid #ffffff0f; border-radius: 12px; background: linear-gradient(180deg, #ffffff07, #ffffff02); box-shadow: inset 0 1px 0 #ffffff0a; }
 .agent-completion-heading { display: flex; align-items: center; gap: 8px; padding: 13px 14px 7px; color: #b2bdc7; }
 .agent-completion-heading > svg { flex: none; }
 .agent-completion-heading strong { min-width: 0; color: #dce0e3; font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }
@@ -9,17 +9,39 @@
 .agent-completion-card.is-success .agent-completion-heading > svg { color: #8ecda6; }
 .agent-completion-card.is-attention .agent-completion-heading > svg { color: #d7bb83; }
 .agent-completion-card.is-error .agent-completion-heading > svg { color: #e49b94; }
-.agent-completion-stats { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; padding: 0 14px 6px; color: #9ca4ac; font-size: 10px; }
-.agent-completion-stats > span { display: inline-flex; align-items: center; gap: 5px; }
-.agent-completion-lines { font-variant-numeric: tabular-nums; }
-.agent-completion-lines b { color: #8ecda6; font-weight: 500; }
+.agent-completion-stats {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 10px 13px;
+    color: #9ca4ac;
+    font-size: 12px;
+}
+.agent-completion-stats > span { display: inline-flex; align-items: center; gap: 6px; }
+.agent-completion-stats > span:first-child { color: #d6d2ca; font-weight: 500; }
+.agent-completion-stats > span:first-child > svg { color: #b9a689; }
+.agent-completion-lines { padding: 1px 8px; border: 1px solid #ffffff10; border-radius: 999px; background: #ffffff08; font-size: 11px; font-variant-numeric: tabular-nums; }
+.agent-completion-lines b { color: #8ecda6; font-weight: 600; }
 .agent-completion-lines i { color: #df9994; font-style: normal; }
 .agent-completion-lines small { color: #9ca4ac; font: inherit; }
-.agent-completion-stats .agent-completion-failed { color: #df9994; }
-.agent-completion-attention { margin: 0; padding: 2px 0 5px 30px; border-radius: 0; background: #3b3b3b2b; color: #ffffff; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.agent-completion-stats .agent-completion-failed { color: #eaae8f; padding: 1px 8px; border: 1px solid #e0a07726; border-radius: 999px; background: #e0a07712; font-size: 11px; }
+.agent-completion-attention { margin: 0; padding: 4px 13px 8px 33px; border-radius: 0; background: #3b3b3b2b; color: #ffffff; font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
 .agent-completion-attention li + li { margin-top: 3px; }
-.agent-completion-evidence { border-top: 1px solid #ffffff0b; }
-.agent-completion-evidence > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 35px; padding: 7px 14px; color: #9ca4ac; font-size: 10px; list-style: none; cursor: pointer; }
+.agent-completion-evidence { border-top: 1px solid #ffffff0d; }
+.agent-completion-evidence > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0px 13px;
+    color: #a9a49b;
+    font-size: 12px;
+    list-style: none;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+}
 .agent-completion-evidence > summary::-webkit-details-marker { display: none; }
 .agent-completion-evidence > summary:hover { background: #ffffff04; color: #e3e0d9; }
 .agent-completion-evidence[open] > summary > svg { transform: rotate(180deg); }

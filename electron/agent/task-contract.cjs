@@ -1,6 +1,9 @@
 const clean = (value, limit = 1200) => String(value ?? '').trim().slice(0, limit);
-const list = (value, limit = 12) => Array.isArray(value)
-  ? [...new Set(value.map(item => clean(item, 500)).filter(Boolean))].slice(0, limit) : [];
+const list = (value, limit = 12) => {
+  if (Array.isArray(value)) return [...new Set(value.map(item => clean(item, 500)).filter(Boolean))].slice(0, limit);
+  if (typeof value === 'string' && value.trim()) return [clean(value, 500)];
+  return [];
+};
 
 function createTaskContract(request, previous) {
   const current = previous && previous.version === 1 ? previous : {};

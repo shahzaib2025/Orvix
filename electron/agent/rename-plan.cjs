@@ -1,7 +1,12 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const { createTwoFilesPatch, diffLines } = require('diff');
 const { isHiddenPath } = require('./file-policy.cjs');
+
+let diffLibrary;
+function diff() {
+  if (!diffLibrary) diffLibrary = require('diff');
+  return diffLibrary;
+}
 
 const maxFileBytes = 1024 * 1024;
 const maxPatchBytes = 180000;
@@ -11,7 +16,7 @@ const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 function counts(before, after) {
   let added = 0;
   let deleted = 0;
-  for (const part of diffLines(before, after)) {
+  for (const part of diff().diffLines(before, after)) {
     if (part.added) added += part.count ?? 0;
     if (part.removed) deleted += part.count ?? 0;
   }
@@ -57,7 +62,7 @@ function createRenamePlan(result, workspaces, taskId) {
     const before = bytes.toString('utf8');
     const after = applySpans(before, item.edits, file);
     if (after === before || Buffer.byteLength(after) > maxFileBytes) throw new Error(`Rename creates no valid change or exceeds 1 MB: ${file}`);
-    const patch = createTwoFilesPatch(file, file, before, after, 'Before', 'Proposed', { context: 3 });
+    const patch = diff().createTwoFilesPatch(file, file, before, after, 'Before', 'Proposed', { context: 3 });
     const size = Buffer.byteLength(patch);
     patchBytes += size;
     if (size > maxPatchBytes || patchBytes > maxTotalPatchBytes) {

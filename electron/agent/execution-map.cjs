@@ -1,12 +1,27 @@
 const path = require('node:path');
-const { validId, atomicWrite, readJson, safeValue, removeOwned } = require('./durable-store.cjs');
-const proofTypes = new Set(['focused', 'typecheck', 'regression', 'build', 'user_flow', 'layout', 'accessibility', 'performance', 'research']);
+const { validId, coalescedWrite, readJson, safeValue, removeOwned } = require('./durable-store.cjs');
+const proofTypes = new Set(['focused', 'typecheck', 'regression', 'build', 'user_flow', 'layout', 'accessibility', 'performance', 'research', 'integration', 'environment', 'delivery']);
 
 function createExecutionMapStore(app, evidence) {
   const base = path.join(app.getPath('userData'), 'agent-execution');
   const target = (taskId, requestId) => path.join(base, validId(taskId), `${validId(requestId)}.json`);
-  function read(taskId, requestId) { return readJson(target(taskId, requestId)); }
-  function save(state) { atomicWrite(target(state.taskId, state.requestId), state); return state; }
+  const memoryCache = new Map();
+  const cacheKey = (taskId, requestId) => `${validId(taskId)}:${validId(requestId)}`;
+
+  function read(taskId, requestId) {
+    const key = cacheKey(taskId, requestId);
+    if (memoryCache.has(key)) return structuredClone(memoryCache.get(key));
+    const loaded = readJson(target(taskId, requestId));
+    if (loaded) memoryCache.set(key, structuredClone(loaded));
+    return loaded ? structuredClone(loaded) : null;
+  }
+  function save(state) {
+    const key = cacheKey(state.taskId, state.requestId);
+    memoryCache.set(key, structuredClone(state));
+    // Cache serves reads; disk write coalesces (latest wins).
+    coalescedWrite(target(state.taskId, state.requestId), state);
+    return state;
+  }
   function ensure(taskId, requestId, objective, accessMode) {
     const previous = read(taskId, requestId);
     if (previous) return previous;
@@ -15,8 +30,12 @@ function createExecutionMapStore(app, evidence) {
       actions: [], proofs: [], updatedAt: Date.now() });
   }
   function validateLinks(state, requirementIds = [], actionId) {
-    if (!Array.isArray(requirementIds) || requirementIds.some(id => !state.requirements.some(item => item.id === id))) throw new Error('Unknown requirement ID. Read the execution map first.');
-    if (actionId && !state.actions.some(item => item.id === actionId)) throw new Error('Unknown action ID.');
+    if (!Array.isArray(requirementIds) || requirementIds.some(id => !state.requirements.some(item => item.id === id))) {
+      throw new Error('Unknown requirement ID. Omit requirement_ids unless using IDs registered with update_execution_map (or call read_execution_map first).');
+    }
+    if (actionId && !state.actions.some(item => item.id === actionId)) {
+      throw new Error('Unknown action ID. Omit action_id for normal edits, writes, and reads unless using an ID registered with update_execution_map.');
+    }
   }
   function update(taskId, requestId, input) {
     const current = read(taskId, requestId);
@@ -27,8 +46,10 @@ function createExecutionMapStore(app, evidence) {
     for (const incoming of input.requirements ?? []) {
       validId(incoming.id);
       if (!String(incoming.text ?? '').trim()) throw new Error('Describe each requirement.');
-      if (!Array.isArray(incoming.verification_types) || !incoming.verification_types.length || incoming.verification_types.some(type => !proofTypes.has(type))) throw new Error('Choose an observed verification type for each requirement.');
-      const next = { id: incoming.id, text: String(incoming.text), verificationTypes: [...new Set(incoming.verification_types)] };
+      const rawTypes = Array.isArray(incoming.verification_types) && incoming.verification_types.length
+        ? incoming.verification_types.filter(type => proofTypes.has(type))
+        : ['focused'];
+      const next = { id: incoming.id, text: String(incoming.text), verificationTypes: [...new Set(rawTypes.length ? rawTypes : ['focused'])] };
       const old = state.requirements.findIndex(item => item.id === next.id);
       if (old < 0) state.requirements.push(next);
       else {
@@ -64,7 +85,7 @@ function createExecutionMapStore(app, evidence) {
           const proof = evidence.metadata(taskId, requestId, id);
           if (proof.failed || proof.status === 'failed' || proof.status === 'skipped' || ['plan', 'model', 'checkpoint', 'recovery'].includes(proof.kind)) throw new Error('Planning or failed output cannot establish a completed action.');
           if (action.kind === 'check' && !(proof.kind === 'verification' && proof.status === 'passed' && (proof.phase === 'reproduce' ? proof.expectedExit === 'nonzero' && proof.exitCode !== null && proof.exitCode !== 0 && proof.expectedOutput : !state.acceptance || proof.reviewStatus === 'approved' && proof.acceptanceStamp === state.acceptance.stamp))) throw new Error('A check action needs passing observed verification; a baseline action needs a matched nonzero reproduction.');
-          if (action.kind === 'edit' && !(proof.kind === 'file' && proof.phase === 'after' || proof.kind === 'tool' && ['create_folder', 'apply_edit', 'write_file', 'delete_file', 'apply_patch_batch', 'semantic_rename'].includes(proof.name))) throw new Error('An edit action needs a recorded file change.');
+          if (action.kind === 'edit' && !(proof.kind === 'file' && proof.phase === 'after' || proof.kind === 'tool' && ['create_folder', 'edit', 'apply_edit', 'write', 'write_file', 'delete_file', 'apply_patch_batch', 'semantic_rename'].includes(proof.name))) throw new Error('An edit action needs a recorded file change.');
         }
         if (action.kind === 'check' && action.requirementIds.some(id => !action.evidenceIds.some(proofId => evidence.metadata(taskId, requestId, proofId).requirementIds?.includes(id)))) throw new Error('The combined check evidence does not cover every linked requirement.');
       }
@@ -80,7 +101,7 @@ function createExecutionMapStore(app, evidence) {
     const ids = entry.requirementIds ?? [];
     validateLinks(state, ids, entry.actionId);
     if (ids.length) state.proofs = state.proofs.filter(item => !(JSON.stringify(item.requirementIds) === JSON.stringify(ids) && item.phase === entry.phase && item.command === (entry.command ?? entry.name) && item.directory === (entry.directory ?? '')));
-    if (ids.length) state.proofs.push({ evidenceId: entry.id, requirementIds: ids, phase: entry.phase,
+    if (ids.length) state.proofs.push({ evidenceId: entry.id, name: entry.name, requirementIds: ids, phase: entry.phase,
       status: entry.status, reviewStatus: entry.reviewStatus, acceptanceStamp: entry.acceptanceStamp, acceptanceIds: entry.acceptanceIds ?? [], stateFingerprint: entry.stateFingerprint, recordedAt: entry.recordedAt,
       reviewEvidenceId: entry.reviewEvidenceId,
       command: entry.command ?? entry.name, directory: entry.directory ?? '' });
@@ -92,7 +113,7 @@ function createExecutionMapStore(app, evidence) {
     const sourceRequestId = input.source_request_id ?? requestId;
     validId(sourceRequestId);
     const source = evidence.metadata(taskId, sourceRequestId, input.evidence_id);
-    if (source.failed || !['file', 'tool'].includes(source.kind) || !['read_file', 'read_file_range', 'fetch_webpage', 'web_search', 'project_brief', 'project_map', 'semantic_code'].includes(source.name)) throw new Error('Research support requires an observed source.');
+    if (source.failed || !['file', 'tool'].includes(source.kind) || !['read', 'read_file', 'read_file_range', 'fetch_webpage', 'web_search', 'project_brief', 'project_map', 'semantic_code'].includes(source.name)) throw new Error('Research support requires an observed source.');
     if (!evidence.matches(taskId, sourceRequestId, source.id, input.expected_text)) throw new Error('The requested source text was not found in this evidence.');
     return source;
   }
@@ -111,13 +132,14 @@ function createExecutionMapStore(app, evidence) {
       for (const proof of state.proofs.filter(item => item.requirementIds.includes(requirement.id))) latest.set(`${proof.phase}:${proof.command}:${proof.directory}`, proof);
       const relevant = [...latest.values()].filter(item => requirement.verificationTypes.includes(item.phase) || item.phase === 'observation' && item.reviewStatus === 'approved' && item.acceptanceStamp === state.acceptance?.stamp && item.acceptanceIds?.length && item.acceptanceIds.every(id => state.acceptance.criteria.some(criterion => criterion.id === id && criterion.requirementId === requirement.id && criterion.method === 'observation')));
       const fresh = relevant.filter(item => item.stateFingerprint === currentFingerprint);
+      const hostShellObservation = fresh.some(item => item.name === 'shell_observation' && item.status === 'passed');
       const status = fresh.some(item => item.status === 'failed') ? 'failed'
         : fresh.some(item => item.status === 'passed') ? 'verified'
           : fresh.some(item => item.status === 'supported') ? 'supported'
             : relevant.some(item => item.stateFingerprint !== currentFingerprint) ? 'stale' : 'pending';
       const requiredCriteria = state.acceptance?.criteria?.filter(item => item.requirementId === requirement.id) ?? [];
       const covered = fresh.filter(item => ['passed', 'supported'].includes(item.status) && item.reviewStatus === 'approved' && item.acceptanceStamp === state.acceptance?.stamp).flatMap(item => item.acceptanceIds ?? []);
-      const reviewedStatus = state.acceptance && ['verified', 'supported'].includes(status) && (state.acceptance.status !== 'approved' || !requiredCriteria.length || requiredCriteria.some(item => !covered.includes(item.id))) ? 'pending' : status;
+      const reviewedStatus = state.acceptance && !hostShellObservation && ['verified', 'supported'].includes(status) && (state.acceptance.status !== 'approved' || !requiredCriteria.length || requiredCriteria.some(item => !covered.includes(item.id))) ? 'pending' : status;
       return { ...requirement, status: reviewedStatus, evidenceIds: relevant.map(item => item.evidenceId) };
     });
     const { proofs, ...summary } = state;
@@ -127,12 +149,6 @@ function createExecutionMapStore(app, evidence) {
   function annotate(taskId, requestId, fields) {
     const state = read(taskId, requestId);
     for (const key of ['intent', 'acceptance', 'selectedContext', 'runtime', 'projectSetup']) if (key in fields) state[key] = safeValue(fields[key]);
-    if (fields.intent?.taskKind === 'research') {
-      for (const requirement of state.requirements.filter(item => item.placeholder)) requirement.verificationTypes = ['research'];
-    }
-    if (fields.intent?.taskKind === 'computer') {
-      for (const requirement of state.requirements.filter(item => item.placeholder)) requirement.verificationTypes = ['focused'];
-    }
     state.updatedAt = Date.now(); return save(state);
   }
   function completeAction(taskId, requestId, entry) {
@@ -158,7 +174,10 @@ function createExecutionMapStore(app, evidence) {
   }
   function completeVerifiedChecks(taskId, requestId, currentFingerprint) {
     let state = read(taskId, requestId);
-    for (const action of state.actions.filter(item => item.kind === 'check' && item.state !== 'done')) {
+    if (!state) return;
+    const pendingChecks = state.actions.filter(item => item.kind === 'check' && item.state !== 'done');
+    if (!pendingChecks.length) return;
+    for (const action of pendingChecks) {
       const coverage = view(taskId, requestId, currentFingerprint);
       if (action.requirementIds.some(id => !['verified', 'supported'].includes(coverage.requirements.find(item => item.id === id)?.status))) continue;
       const proofs = state.proofs.filter(item => item.phase !== 'reproduce' && item.status === 'passed' && item.stateFingerprint === currentFingerprint && item.reviewStatus === 'approved' && item.acceptanceStamp === state.acceptance?.stamp && item.requirementIds.some(id => action.requirementIds.includes(id)));
@@ -168,7 +187,13 @@ function createExecutionMapStore(app, evidence) {
       } catch { /* Unsatisfied dependencies or absent evidence remain pending. */ }
     }
   }
-  function forget(taskId) { removeOwned(base, path.join(base, validId(taskId))); }
+  function forget(taskId) {
+    const prefix = `${validId(taskId)}:`;
+    for (const key of memoryCache.keys()) {
+      if (key.startsWith(prefix)) memoryCache.delete(key);
+    }
+    removeOwned(base, path.join(base, validId(taskId)));
+  }
   return { ensure, read, update, validateLinks, observe, validateSupport, support, view, annotate, completeAction, completeVerifiedChecks, validateResearchDelivery, invalidateCompletionObservations, forget };
 }
 module.exports = { createExecutionMapStore };

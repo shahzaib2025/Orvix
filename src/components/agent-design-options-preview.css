@@ -7,6 +7,9 @@
 .agent-design-options-preview-body { background: #191a1b; }
 .agent-design-options-preview-article { width: min(100%, 760px); margin: 0 auto; padding: clamp(20px, 4vw, 34px); }
 .agent-design-options-preview-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin: 0 0 20px; }
+.agent-design-options-heading-actions { display: flex; align-items: center; gap: 10px; }
+.agent-design-preview-build-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 9999px; font-size: 11.5px; font-weight: 500; color: #f4f4f5; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12); cursor: pointer; transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1); box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08); }
+.agent-design-preview-build-btn:hover { background: rgba(255, 255, 255, 0.16); border-color: rgba(255, 255, 255, 0.25); transform: translateY(-0.5px); color: #ffffff; }
 .agent-design-options-preview-heading h3 { margin: 0; color: #f0eee8; font-size: clamp(17px, 2vw, 21px); font-weight: 600; line-height: 1.45; }
 .agent-design-options-preview-selected { flex: none; padding: 4px 8px; border: 1px solid #3c653f; border-radius: 5px; background: #2a472d; color: #a4f0aa; font-size: 9px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .agent-design-options-preview-copy { color: #d0d0ce; font-size: 13px; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }

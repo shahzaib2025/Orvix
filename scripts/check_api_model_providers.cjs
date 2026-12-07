@@ -6,7 +6,7 @@ const path = require('node:path');
 const { info, requestBody, request, appendResult } = require('../electron/agent/model-client.cjs');
 const { providerFor } = require('../electron/agent/provider-registry.cjs');
 const { createCredentials, readEnvValue } = require('../electron/agent/credentials.cjs');
-const { requestedKeyCheck, redactApiKeys } = require('../electron/agent/api-key-check.cjs');
+const { requestedKeyCheck, checkApiKey, redactApiKeys, saveCheckedKey, savedKeyNote } = require('../electron/agent/api-key-check.cjs');
 
 const signal = () => new AbortController().signal;
 const tool = { name: 'inspect', description: 'Inspect a value', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } };
@@ -120,6 +120,100 @@ test('Requesty serializes concurrent Agent requests', async () => {
   });
   assert.deepEqual(await Promise.all([call(), call(), call()]), ['ok', 'ok', 'ok']);
   assert.equal(maximum, 1);
+});
+
+test('free-model catalog questions are not mistaken for credential checks', () => {
+  for (const prompt of ['chk groq free models', 'check free models', 'list Groq free models', 'chk routeway free models']) {
+    assert.equal(requestedKeyCheck(prompt), null, prompt);
+  }
+  for (const prompt of ['Check my Groq API key', 'chk groq key', 'verify my saved Cerebras token']) {
+    assert.ok(requestedKeyCheck(prompt), prompt);
+  }
+});
+
+test('a bare pasted key is agent content unless the user asks for a check', async () => {
+  const groqKey = `gsk_${'a'.repeat(48)}`;
+  assert.equal(requestedKeyCheck(groqKey), null);
+  assert.equal(requestedKeyCheck(`Bearer ${groqKey}`), null);
+  assert.equal(requestedKeyCheck(`here is the key ${groqKey} add it into the project`), null);
+  const parsed = requestedKeyCheck(`check my Groq key ${groqKey}`);
+  assert.equal(parsed.provider.id, 'groq');
+  assert.equal(parsed.supplied, groqKey);
+  const openaiKey = `sk-proj-${'b'.repeat(40)}`;
+  assert.equal(requestedKeyCheck(`check my OpenAI key ${openaiKey}`).provider.id, 'openai');
+  const original = global.fetch;
+  let sent;
+  try {
+    global.fetch = async (url, options) => { sent = { url, options }; return Response.json({ data: [] }); };
+    const text = await checkApiKey(parsed, {}, signal());
+    assert.match(text, /Groq: key accepted/);
+    assert.equal(sent.url, 'https://api.groq.com/openai/v1/models');
+    assert.equal(sent.options.headers.Authorization, `Bearer ${groqKey}`);
+    assert.ok(!text.includes(groqKey));
+  } finally { global.fetch = original; }
+});
+
+test('a verified pasted key is saved to the provider pool and can be used', () => {
+  const key = `gsk_${'a'.repeat(48)}`;
+  const request = requestedKeyCheck(`check my Groq key ${key}`);
+  const calls = [];
+  const credentials = { changeApiKey: (tier, input) => calls.push({ tier, input }) };
+  const result = saveCheckedKey(request, 'Groq: key accepted (HTTP 200). Access confirmed.', credentials);
+  assert.deepEqual(result, { tier: 'groq', saved: true, already: false, verified: true });
+  assert.deepEqual(calls, [{ tier: 'groq', input: { operation: 'add', key, label: 'Pasted in chat' } }]);
+  const note = savedKeyNote(result, 'Groq');
+  assert.match(note, /Key saved for Groq as "Pasted in chat"/);
+  assert.match(note, /Groq models can now use it/);
+  assert.match(note, /access check passed/);
+});
+
+test('rejected keys are never saved and duplicate saves stay truthful', () => {
+  const key = `gsk_${'a'.repeat(48)}`;
+  const request = requestedKeyCheck(`check my Groq key ${key}`);
+  let called = false;
+  const credentials = { changeApiKey: () => { called = true; } };
+  assert.equal(saveCheckedKey(request, 'Groq: key rejected (HTTP 401).', credentials), null);
+  assert.equal(saveCheckedKey(request, 'Groq: the key was not accepted.', credentials), null);
+  assert.equal(called, false);
+  const duplicate = saveCheckedKey(request, 'Groq: key accepted (HTTP 200).', {
+    changeApiKey: () => { throw new Error('This key is already added to this provider.'); },
+  });
+  assert.equal(duplicate.already, true);
+  assert.match(savedKeyNote(duplicate, 'Groq'), /Key already saved for Groq/);
+  const failed = saveCheckedKey(request, 'Groq: key accepted (HTTP 200).', {
+    changeApiKey: () => { throw new Error('.env is read-only'); },
+  });
+  assert.equal(failed.saved, false);
+  assert.match(savedKeyNote(failed, 'Groq'), /could not be saved: \.env is read-only/);
+  assert.equal(saveCheckedKey(requestedKeyCheck(`check my OpenAI key sk-proj-${'b'.repeat(40)}`), 'OpenAI: key accepted (HTTP 200).', credentials), null);
+  const mismatch = requestedKeyCheck(`Check my Groq key sk-proj-${'b'.repeat(40)}`);
+  assert.equal(saveCheckedKey(mismatch, 'The key prefix and named provider do not match. Name the provider that issued this key.', credentials), null);
+  assert.equal(saveCheckedKey(request, 'Groq: network request failed. Authentication is unconfirmed.', credentials), null);
+  assert.equal(saveCheckedKey(request, 'Groq: provider returned HTTP 503. Authentication is unconfirmed.', credentials), null);
+  const limited = saveCheckedKey(request, 'Groq: rate limited (HTTP 429). This does not prove the key is invalid.', credentials);
+  assert.equal(limited.saved, true);
+  assert.equal(limited.verified, false);
+});
+
+test('unverified supported keys are saved with an honest note and Gemini maps to Google', () => {
+  const kilo = { supplied: 'kilo-test-key', provider: { id: 'kilo', name: 'Kilo' }, opencodeTier: 'zen' };
+  const saved = [];
+  const credentials = { setKey: (tier, key) => saved.push({ tier, key }) };
+  const result = saveCheckedKey(kilo, 'Kilo model listings are public and cannot verify a key.', credentials);
+  assert.equal(result.saved, true);
+  assert.equal(result.verified, false);
+  assert.deepEqual(saved, [{ tier: 'kilo', key: 'kilo-test-key' }]);
+  assert.match(savedKeyNote(result, 'Kilo'), /could not verify generation/);
+  const gemini = { supplied: `AIza${'c'.repeat(35)}`, provider: { id: 'gemini', name: 'Google Gemini' }, opencodeTier: 'zen' };
+  const geminiCalls = [];
+  saveCheckedKey(gemini, 'Google Gemini: key accepted (HTTP 200).', { changeApiKey: (tier, input) => geminiCalls.push({ tier, input }) });
+  assert.equal(geminiCalls[0].tier, 'google');
+  const zen = { supplied: `oc_sk_${'e'.repeat(32)}`, provider: { id: 'opencode', name: 'OpenCode Zen' }, opencodeTier: 'zen' };
+  const zenSaved = [];
+  const zenResult = saveCheckedKey(zen, "Zen free-model access through Orvix's direct API:\n- A: available (HTTP 200)\n- B: key rejected (HTTP 401)\n\nAt least one model accepted the key.", { setKey: (tier, key) => zenSaved.push({ tier, key }) });
+  assert.equal(zenResult.saved, true);
+  assert.equal(zenResult.verified, true);
+  assert.deepEqual(zenSaved, [{ tier: 'zen', key: zen.supplied }]);
 });
 
 test('Requesty keys are recognized and fully redacted', () => {
@@ -261,6 +355,52 @@ test('saved provider credentials reach direct key checks through the actual engi
     const routeway = await engine.run({ taskId: 'saved-routeway', requestId: 'check-routeway', modelId: 'groq/openai/gpt-oss-120b', accessMode: 'Controlled', messages: [{ role: 'user', content: 'Check my Routeway API key' }] });
     assert.match(routeway.text, /listings are public/); assert.equal(sent.length, count, 'a public catalog must not be used as an authentication proof');
   } finally { engine?.shutdown(); global.fetch = original; fs.rmSync(root, {recursive:true,force:true}); }
+});
+
+test('a pasted key that passes the engine check is saved and reported as active', async () => {
+  const { createAgentEngine } = require('../electron/agent/engine.cjs');
+  const original = global.fetch;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-pasted-api-save-'));
+  const key = `gsk_${'a'.repeat(48)}`;
+  const saved = [];
+  let engine;
+  try {
+    global.fetch = async () => Response.json({ data: [] });
+    engine = createAgentEngine({ getPath: () => root }, {
+      getKey: () => '',
+      changeApiKey: (tier, input) => saved.push({ tier, input }),
+      setKey: () => {},
+    }, () => {}, null);
+    const result = await engine.run({ taskId: 'pasted-save', requestId: 'check-pasted-save', modelId: 'groq/openai/gpt-oss-120b', accessMode: 'Controlled', messages: [{ role: 'user', content: `check my Groq key ${key}` }] });
+    assert.match(result.text, /Groq: key accepted/);
+    assert.match(result.text, /Key saved for Groq as "Pasted in chat"/);
+    assert.match(result.text, /Groq models can now use it/);
+    assert.deepEqual(saved, [{ tier: 'groq', input: { operation: 'add', key, label: 'Pasted in chat' } }]);
+    assert.ok(!result.text.includes(key));
+  } finally { engine?.shutdown(); global.fetch = original; fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a saved pasted key becomes the active pool key for later Agent requests', async () => {
+  const { createAgentEngine } = require('../electron/agent/engine.cjs');
+  const original = global.fetch;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orvix-pasted-api-pool-'));
+  const key = `gsk_${'d'.repeat(48)}`;
+  let engine;
+  try {
+    global.fetch = async () => Response.json({ data: [] });
+    const credentials = createCredentials({ getPath: () => root }, {
+      isEncryptionAvailable: () => true,
+      encryptString: value => Buffer.from(value),
+      decryptString: value => value.toString(),
+    }, { envFilePath: path.join(root, '.env'), environment: {} });
+    engine = createAgentEngine({ getPath: () => root }, credentials, () => {}, null);
+    const result = await engine.run({ taskId: 'pasted-pool', requestId: 'check-pasted-pool', modelId: 'groq/openai/gpt-oss-120b', accessMode: 'Controlled', messages: [{ role: 'user', content: `check my Groq key ${key}` }] });
+    assert.match(result.text, /Key saved for Groq/);
+    assert.equal(credentials.getKey('groq'), key);
+    const saved = credentials.status().groq.keys.find(item => item.label === 'Pasted in chat');
+    assert.ok(saved, 'the pasted key is listed in the Groq pool');
+    assert.ok(saved.maskedKey.endsWith(key.slice(-4)));
+  } finally { engine?.shutdown(); global.fetch = original; fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('provider errors and cancellation surface without switching models or leaking keys', async () => {

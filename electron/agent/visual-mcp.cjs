@@ -1,15 +1,17 @@
 // Task-scoped, authenticated Streamable HTTP MCP. No credentials in prompts or project config.
 const http = require('node:http');
 const crypto = require('node:crypto');
-const { validateTool } = require('./tool-validation.cjs');
+const { resolveToolName, validateTool } = require('./self-healing-tools.cjs');
 const { abortable } = require('./opencode-headless.cjs');
-const { visualImages } = require('./visual-images.cjs');
+const { visualImages } = require('./image-store.cjs');
 const { listenBrowserLoopback } = require('./browser-loopback.cjs');
+
+const PARALLEL_FAST_TOOLS = new Set(['swarm', 'board_post', 'subagent', 'merge_subagent', 'read_tool_output']);
 
 async function createVisualMcp({ definitions, call, imageStore, acceptsImages, signal, operationTimeoutMs = 170000 }) {
   const token = crypto.randomBytes(32).toString('hex');
   const requests = new Map();
-  let active = false;
+  let operationQueue = Promise.resolve();
   const server = http.createServer(async (request, response) => {
     const send = (status, value) => { if (!response.destroyed) { response.writeHead(status, { 'content-type': 'application/json' }); response.end(value === undefined ? '' : JSON.stringify(value)); } };
     if (request.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'Unauthorized' });
@@ -36,18 +38,25 @@ async function createVisualMcp({ definitions, call, imageStore, acceptsImages, s
       else if (rpc.method === 'ping') result = {};
       else if (rpc.method === 'tools/list') result = { tools: definitions.map(tool => ({ name: tool.name, description: tool.description, inputSchema: tool.parameters })) };
       else if (rpc.method === 'tools/call') {
-        validateTool(definitions.find(tool => tool.name === rpc.params?.name), rpc.params?.arguments ?? {});
-        if (active) throw new Error('A visual operation is already running.');
+        const toolName = resolveToolName(rpc.params?.name);
+        validateTool(definitions.find(tool => tool.name === toolName), rpc.params?.arguments ?? {});
         if (callSignal.aborted) throw new Error('Task cancelled.');
-        active = true;
         operationTimer = setTimeout(() => { timedOut = true; controller.abort(); }, operationTimeoutMs);
-        try {
-          const value = await abortable(Promise.resolve(call(rpc.params.name, rpc.params.arguments ?? {}, callSignal)), callSignal);
+        const execute = async () => {
+          if (callSignal.aborted) throw new Error('Task cancelled.');
+          const value = await abortable(Promise.resolve(call(toolName, rpc.params.arguments ?? {}, callSignal)), callSignal);
           const images = visualImages(value);
-          result = { content: [{ type: 'text', text: JSON.stringify({ ...value, imageOrder: images.map(ref => ref.name), imageInputAvailable: acceptsImages,
+          return { content: [{ type: 'text', text: JSON.stringify({ ...value, imageOrder: images.map(ref => ref.name), imageInputAvailable: acceptsImages,
             ...(!acceptsImages && images.length ? { visualInspectionLimit: 'Selected model cannot see images. Use a model advertising image input for visual judgments.' } : {}) }) },
           ...(acceptsImages ? images.map(ref => ({ type: 'image', mimeType: ref.mime, data: imageStore.read(ref) })) : [])] };
-        } finally { active = false; }
+        };
+        if (PARALLEL_FAST_TOOLS.has(toolName)) {
+          result = await execute();
+        } else {
+          const currentExecution = operationQueue.then(execute, execute);
+          operationQueue = currentExecution.catch(() => {});
+          result = await currentExecution;
+        }
       } else return send(200, { jsonrpc: '2.0', id: rpc.id, error: { code: -32601, message: 'Method not found' } });
       send(200, { jsonrpc: '2.0', id: rpc.id, result });
     } catch (error) {

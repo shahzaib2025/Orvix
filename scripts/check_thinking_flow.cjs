@@ -30,6 +30,9 @@ async function main() {
   assert.equal(isVoiceSystemError('লগস ছাড়া সুনির্দিষ্টভাবে বলা সম্ভব নয় সমস্যাটি ফাংশন কলিংয়ের নাকি প্রোভাইডার সাইডের।'), false);
   assert.equal(isVoiceSystemError('I am unable to determine the cause without diagnostic logs.'), false);
   assert.match(describeThinkingToolResult('list_directory', { status: 'ok', folderCount: 28, fileCount: 12, truncated: true }, 'en'), /28 folders and 12 files.*partial list/);
+  assert.match(describeThinkingToolStart('manage_window', { action: 'minimize', appName: 'Chrome' }, 'en'), /Minimizing "Chrome"/);
+  assert.doesNotMatch(describeThinkingToolResult('manage_window', { status: 'ok', action: 'close', app: 'Chrome' }, 'en'), /in focus/i);
+  assert.match(describeThinkingToolResult('manage_window', { status: 'ok', action: 'close', app: 'Chrome' }, 'en'), /Closed "Chrome"/);
   assert.match(failedTurnHistoryReply, /will wait for a new request/);
 
   global.window = {
@@ -58,6 +61,8 @@ async function main() {
     close() {},
   };
   session.sendText('Check Gemini releases');
+  assert.ok(progress.some(item => item.phase === 'waiting' && item.text === 'Thinking...'));
+  assert.equal(progress.some(item => item.text === 'ভাবছি...'), false);
   session.handleMessage({ serverContent: {
     outputTranscription: { text: 'I see what you mean. I am checking the releases.' },
     turnComplete: true, interactionStatus: 'IN_PROGRESS',

@@ -1,0 +1,112 @@
+#closing-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0d0d0d;
+  color: #fff;
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  opacity: 0;
+  animation: closingFadeIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  pointer-events: all;
+  cursor: default;
+}
+
+@keyframes closingFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.closing-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.closing-ambient {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.08) 0%, transparent 70%);
+  filter: blur(40px);
+  pointer-events: none;
+  transform: scale(1.05);
+  opacity: 0.8;
+  transition: transform 0.1s linear, opacity 0.1s linear;
+}
+
+#closing-bloom {
+  width: 160px;
+  height: 160px;
+  display: block;
+  z-index: 2;
+}
+
+.closing-wordmark {
+  margin-top: 24px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-indent: 0.32em;
+  color: rgba(255, 255, 255, 0.75);
+  text-transform: uppercase;
+  z-index: 2;
+  transition: letter-spacing 0.25s ease-out, opacity 0.25s ease-out;
+}
+
+.closing-subtext {
+  margin-top: 8px;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  color: rgba(255, 255, 255, 0.35);
+  text-transform: uppercase;
+  z-index: 2;
+  animation: closingSubtextFade 2s ease-in-out forwards;
+}
+
+@keyframes closingSubtextFade {
+  0% {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  15% {
+    opacity: 0.85;
+    transform: translateY(0);
+  }
+  75% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+.closing-splash.closing-reduced .closing-ambient {
+  animation: none;
+  transform: scale(1);
+  opacity: 0.35;
+}
+
+.closing-splash.closing-reduced .closing-wordmark {
+  letter-spacing: 0.32em;
+  opacity: 0.6;
+}
+
+.closing-splash.closing-reduced .closing-subtext {
+  animation: none;
+  opacity: 0.35;
+}
