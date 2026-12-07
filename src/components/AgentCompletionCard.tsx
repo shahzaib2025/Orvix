@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { ChevronDown, FileCode2 } from "lucide-react";
 import type { TaskPresentation } from "./agentTaskPresentation";
-import { completionCardVisible, completionDetailsAvailable, completionEvidence } from "./agentTaskPresentation";
+import { completionCardVisible, completionEvidence } from "./agentTaskPresentation";
 import AgentTurnFacts from "./AgentTurnFacts";
 import { useTimelinePreferences } from "./timelinePreferences";
 import type { TimelinePreferences } from "./timelinePreferences";
@@ -22,15 +23,12 @@ export default function AgentCompletionCard({ turn, onOpenFile, preferences }: {
       <summary className="agent-completion-stats">
         <span><FileCode2 size={13} />{result.files.length > 0 ? `${result.files.length} file${result.files.length === 1 ? "" : "s"} changed` : "No file changes"}</span>
         {result.files.length > 0 && <span className="agent-completion-lines" title={result.limited ? "Known line counts; some comparisons are unavailable" : "Line changes in this turn"}><b>+{result.added}</b><i>−{result.deleted}</i>{result.limited && <small>known</small>}</span>}
-        {result.failed > 0 && <span className="agent-completion-failed">{result.failed} failed</span>}
         <ChevronDown size={13} className="agent-completion-chevron" />
       </summary>
-      <AgentVerificationResult result={result.verification} />
       <AgentTurnFacts report={result.report} onOpen={onOpenFile} embedded />
     </details> : <div className="agent-completion-stats">
       <span><FileCode2 size={13} />{result.files.length > 0 ? `${result.files.length} file${result.files.length === 1 ? "" : "s"} changed` : "No file changes"}</span>
       {result.files.length > 0 && <span className="agent-completion-lines" title={result.limited ? "Known line counts; some comparisons are unavailable" : "Line changes in this turn"}><b>+{result.added}</b><i>−{result.deleted}</i>{result.limited && <small>known</small>}</span>}
-      {result.failed > 0 && <span className="agent-completion-failed">{result.failed} failed</span>}
     </div>}
   </section>;
 }

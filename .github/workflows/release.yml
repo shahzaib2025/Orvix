@@ -1,0 +1,70 @@
+name: release
+
+# Builds the NSIS installer and publishes it to this repository's releases.
+# Triggered by a version tag (v0.1.0) or manually from the Actions tab.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create or update (for example v0.1.1)'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: build + publish setup
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build PC monitor
+        run: cmd /c PC-Monitor-Test\build.bat
+
+      - name: Build renderer and runtime
+        run: npm run build
+
+      - name: Package and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if [ -n "$TAG" ] && [ "$TAG" != "main" ]; then
+            npm version "${TAG#v}" --no-git-tag-version --allow-same-version
+            node scripts/build_windows.mjs --nsis-only --publish
+          else
+            node scripts/build_windows.mjs --nsis-only
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: orvix-windows
+          path: |
+            release/*.exe
+            release/*.exe.blockmap
+            release/latest.yml
+          if-no-files-found: warn
+          retention-days: 14

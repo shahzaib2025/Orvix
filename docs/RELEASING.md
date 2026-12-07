@@ -20,7 +20,28 @@ compares its own version against the newest release.
 
 3. Git Credential Manager already handles the normal `git push`.
 
-## Cut a release
+## Recommended: release from GitHub Actions
+
+`.github/workflows/release.yml` builds on a clean Windows runner, where no local
+antivirus or file lock can interfere.
+
+```powershell
+git tag v0.1.1
+git push origin main --tags
+```
+
+The workflow sets the package version from the tag, builds the monitor, the app,
+brands the executable once, and uploads `Orvix-Setup-<version>.exe`, its
+`.blockmap` and `latest.yml`. It uses the built-in `GITHUB_TOKEN` with
+`contents: write`, so no personal token is needed for CI.
+
+You can also run it manually from **Actions → release → Run workflow** and type
+the tag.
+
+## Cut a release locally
+
+Use this only when the machine can run NSIS reliably. Some antivirus setups
+corrupt or lock freshly extracted `makensis.exe`; the CI path avoids that.
 
 1. Bump the version. This is what installed apps compare against:
 
@@ -111,6 +132,29 @@ unavailable in some restricted sessions. This does not affect releases:
 `npm run release:win` builds NSIS only. If you need an MSI, run
 `npm run dist:win` from an interactive session with the Windows Installer
 service running (`Get-Service msiserver`).
+
+### `spawn EBUSY` or `makensis.exe` exits with `3221225477`
+
+`3221225477` is `0xC0000005`, an access violation. It means the NSIS compiler on
+disk is corrupt. `EBUSY` means a security product or a stale handle is holding
+the newly extracted executable.
+
+Delete the cache and rebuild, ideally after a reboot:
+
+```powershell
+Remove-Item "$env:LOCALAPPDATA\electron-builder\Cache\nsis-3.0.4.1" -Recurse -Force
+Remove-Item "$env:LOCALAPPDATA\electron-builder\Cache\7zip@1.0.0" -Recurse -Force
+npm run release:win
+```
+
+If it returns, use the GitHub Actions workflow instead of building locally.
+
+### `After Resource section, sections except for relocation are not supported`
+
+electron-builder 26.15.x edits the Windows executable twice, and the second pass
+cannot read the layout produced by the first. Packaging runs with
+`signAndEditExecutable: false`; `scripts/brand_windows_exe.mjs` applies the icon
+and version metadata exactly once between packing and the installer build.
 
 ## Rollback
 

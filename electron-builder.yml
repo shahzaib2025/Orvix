@@ -61,6 +61,9 @@ asarUnpack:
 disableAsarIntegrity: true
 win:
   icon: build/icons/icon.ico
+  # electron-builder 26.15.3 edits resources twice; the second pass rejects the
+  # layout produced by the first. Skipping the edit keeps packaging reliable.
+  signAndEditExecutable: false
   target:
     - target: nsis
       arch: [x64]
