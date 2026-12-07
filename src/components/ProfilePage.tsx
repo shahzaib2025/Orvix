@@ -206,7 +206,7 @@ export default function ProfilePage({
   onSave: (value: UserProfile) => void;
 }) {
   const [draft, setDraft] = useState<UserProfile>(profile);
-  const [viewMode, setViewMode] = useState<"edit" | "preview">("edit");
+  const [viewMode, setViewMode] = useState<"edit" | "preview">("preview");
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [copiedKey, setCopiedKey] = useState<"markdown" | "json" | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -455,7 +455,7 @@ export default function ProfilePage({
           </div>
           <h1>Your profile</h1>
           <p>
-            Manage your personal details, workspace preferences, and publishable bio card. Everything stays stored locally on this device.
+            Your published profile card. Edit details below — changes appear here automatically.
           </p>
         </div>
         <div className="profile-top-actions">

@@ -42,8 +42,9 @@ compares its own version against the newest release.
    npm run release:win
    ```
 
-   The command needs `GH_TOKEN`. It publishes only the NSIS setup. The MSI stays
-   a manual download.
+   The command needs `GH_TOKEN`. It publishes only the NSIS setup — the update
+   channel. The MSI is built separately by `npm run dist:win` and stays a manual
+   download.
 
 4. Tag the same version and push:
 
@@ -82,6 +83,34 @@ A release without `latest.yml` is invisible to the updater.
   updates preserve tasks, keys and settings.
 - Code signing is not configured yet. Until a certificate is added, Windows may
   show a SmartScreen warning on install. The update mechanism itself works.
+
+## Troubleshooting
+
+### `Could not find any Python installation to use`
+
+`msgpackr-extract` is an optional native accelerator that arrives through
+`@opencode-ai/plugin → msgpackr`. `msgpackr` falls back to pure JavaScript
+without it. Packaging skips native rebuilds (`npmRebuild: false`), so this
+should not block a release. If it reappears, confirm `npmRebuild: false` is
+still in `electron-builder.yml`; do not install Python just for this module.
+
+### `401 Unauthorized`
+
+The token is missing from the current shell, expired, or was revoked. Set it
+again with `$env:GH_TOKEN = Read-Host "GitHub token"`.
+
+### `403 Forbidden`
+
+The fine-grained token lacks **Contents: Read and write**, or the resource
+owner is not `shahzaib2025`.
+
+### `light.exe` / `LGHT0217` / ICE action failed
+
+The MSI target is validating through the Windows Installer service, which is
+unavailable in some restricted sessions. This does not affect releases:
+`npm run release:win` builds NSIS only. If you need an MSI, run
+`npm run dist:win` from an interactive session with the Windows Installer
+service running (`Get-Service msiserver`).
 
 ## Rollback
 

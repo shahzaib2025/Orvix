@@ -121,7 +121,7 @@
     "check:notifications": "node --test scripts/check_tiny_agents.cjs scripts/check_notifications.cjs scripts/check_tiny_agent_subscription.cjs scripts/check_agent_notifications.cjs",
     "check:notifications:live": "node scripts/check_notifications_live.cjs",
     "dist:win": "npm run build:monitor && npm run build && node scripts/build_windows.mjs",
-    "release:win": "npm run build:monitor && npm run build && node scripts/build_windows.mjs --publish",
+    "release:win": "npm run build:monitor && npm run build && node scripts/build_windows.mjs --publish --nsis-only",
     "check:agent:native": "node scripts/check_agent_native_live.cjs",
     "check:agent:ui": "node --test scripts/check_agent_task_presentation.cjs scripts/check_agent_activity_line_counts.cjs && node scripts/check_agent_understanding_ui.cjs && node scripts/check_agent_navigation.cjs && node scripts/check_agent_changes_header.cjs && node scripts/check_agent_browser_tabs.cjs && node scripts/check_design_options_preview.cjs",
     "check:native-browser": "electron scripts/check_native_browser_host.cjs",

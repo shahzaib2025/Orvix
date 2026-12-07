@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ArrowUpRight, FileCode2, Folder, ShieldCheck, ShieldX, CircleSlash2, Maximize2, Minimize2 } from "lucide-react";
+import { FileCode2, ShieldCheck, ShieldX, CircleSlash2, Maximize2, Minimize2 } from "lucide-react";
 import type { AgentTurnReport } from "../desktop";
+import { FileTypeIcon } from "./agentFileTypeIcon";
 import "./agent-turn-facts.css";
 
 function fileName(path: string) { return path.split(/[\\/]/).at(-1) || path; }
@@ -27,11 +28,10 @@ export default function AgentTurnFacts({ report, onOpen, embedded = false }: { r
     </>}
     {(embedded || !collapsed) && <>
     <div className="agent-turn-facts-stats"><span><b>+{added}</b> {lineCountsLimited ? "known added" : "added"}</span><span><b>−{deleted}</b> {lineCountsLimited ? "known deleted" : "deleted"}</span>{checkLabel && <span className={`agent-turn-check is-${verification?.status}`}><CheckIcon size={13} />{checkLabel}</span>}</div>
-    {report.changes.length > 0 && <div className="agent-turn-facts-files">{visible.map(item => <button type="button" key={item.path} onClick={() => onOpen(item.path)} title={item.path}>
-      <span className={`agent-turn-kind is-${item.kind}`}>{item.directory ? <Folder size={12} /> : item.kind === "created" ? "+" : item.kind === "deleted" ? "−" : "M"}</span>
+    {report.changes.length > 0 && <div className="agent-turn-facts-files">{visible.map(item => <button type="button" key={item.path} onClick={() => onOpen(item.path)} title={item.path} className={`is-${item.kind}`} data-kind={item.kind === "created" ? "new" : item.kind === "deleted" ? "gone" : "edit"}>
+      <span className="agent-turn-file-logo"><FileTypeIcon path={item.path} directory={item.directory} /></span>
       <span className="agent-turn-file-name">{fileName(item.path)}<small>{item.folder}</small></span>
       <span className="agent-turn-file-count">{item.directory ? "Folder" : item.binary ? "Binary" : item.diffAvailable === false ? "Tracked" : <><b>+{item.added}</b><i>−{item.deleted}</i></>}</span>
-      <ArrowUpRight size={13} className="agent-turn-file-arrow" />
     </button>)}{report.changes.length > visible.length && <p className="agent-turn-facts-more">And {report.changes.length - visible.length} more files</p>}</div>}
     {report.comparisonsLimited && <p className="agent-turn-facts-note">Some file comparisons are unavailable because of size limits. File counts remain available.</p>}
     </>}

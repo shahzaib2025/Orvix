@@ -33,7 +33,10 @@ function brokenNsisCache() {
   return null;
 }
 
-let status = build(["--win", "nsis", ...(process.argv.includes("--publish") ? ["--publish", "always"] : [])]);
+const publish = process.argv.includes("--publish") ? ["--publish", "always"] : [];
+const nsisOnly = process.argv.includes("--nsis-only");
+
+let status = build(["--win", "nsis", ...publish]);
 if (status !== 0 && existsSync(appDirectory)) {
   const cacheDirectory = brokenNsisCache();
   if (cacheDirectory) {
@@ -43,5 +46,6 @@ if (status !== 0 && existsSync(appDirectory)) {
   }
 }
 if (status !== 0) process.exit(status);
+if (nsisOnly) process.exit(0);
 
 process.exit(build(["--win", "msi", "--prepackaged", appDirectory]));

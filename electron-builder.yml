@@ -28,6 +28,10 @@ extraResources:
   - from: PC-Monitor-Test/extension
     to: PC-Monitor-Test/extension
 asar: true
+# Native modules here ship N-API prebuilds or pure-JS fallbacks (canvas,
+# msgpackr-extract). Rebuilding them needs Python + MSVC and adds nothing,
+# so skip the rebuild step during packaging.
+npmRebuild: false
 asarUnpack:
   - electron/agent/skills/**
   - electron/fast-file-native.ps1

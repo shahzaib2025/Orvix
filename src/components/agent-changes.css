@@ -51,15 +51,12 @@ body.is-resizing-changes .agent-changes-panel {
 .agent-change-kind { display: grid; place-items: center; flex: none; width: 17px; height: 17px; border: 1px solid #ffffff12; border-radius: 5px; background: #ffffff08; color: #b3b5b7; font-size: 11px; font-weight: 700; }
 .agent-change-kind.created { border-color: #77c99a2c; background: #5bc98918; color: #91dcb0; }
 .agent-change-kind.deleted { border-color: #de8b8b2c; background: #de777718; color: #e9a0a0; }
-.agent-change-file-icon { display: block; flex: none; width: 17px; height: 17px; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.agent-change-file-icon { display: block; flex: none; width: 22px; height: 18px; user-select: none; -webkit-user-select: none; pointer-events: none; }
 .agent-change-file-icon * { user-select: none; -webkit-user-select: none; pointer-events: none; }
-.agent-change-file-icon.is-html { color: #e9683d; }
-.agent-change-file-icon.is-css { color: #3388c8; }
-.agent-change-file-icon.is-js { color: #e8c84a; }
-.agent-change-file-icon.is-ts { display: grid; place-items: center; border-radius: 3px; background: #3178c6; color: #fff; font: 700 9px/1 "Segoe UI", sans-serif; letter-spacing: -.4px; }
-.agent-change-file-icon.is-json { display: grid; place-items: center; color: #d3b86d; font: 700 13px/1 ui-monospace, monospace; }
-.agent-change-file-icon.is-generic { color: #a6a9ad; }
-.agent-change-file-icon.is-folder { color: #b9aa8b; }
+.agent-change-file-icon.is-html { width: 17px; color: #e9683d; }
+.agent-change-file-icon.is-css { width: 17px; color: #3388c8; }
+.agent-change-file-icon.is-generic { width: 15px; color: #9aa0a8; }
+.agent-change-file-icon.is-folder { width: 15px; color: #b9aa8b; }
 .agent-change-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-change-count { display: flex; flex: none; gap: 4px; color: #8f9295; font-size: 9px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .agent-change-count b { color: #83d6a0; font-weight: 600; }

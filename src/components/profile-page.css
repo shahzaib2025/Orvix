@@ -56,19 +56,16 @@
 .profile-hero-card {
   position: relative;
   overflow: hidden;
-  border-radius: 22px;
-  background: linear-gradient(160deg, rgba(30, 31, 38, 0.92) 0%, rgba(21, 21, 25, 0.96) 100%);
+  border-radius: 16px;
+  background: #15161b;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 20px 50px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .profile-hero-banner {
   position: relative;
-  height: 112px;
-  background:
-    radial-gradient(ellipse 65% 110% at 15% 10%, rgba(110, 136, 255, 0.22) 0%, transparent 65%),
-    radial-gradient(ellipse 55% 100% at 85% 20%, rgba(168, 120, 224, 0.18) 0%, transparent 65%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0) 100%);
+  height: 88px;
+  background: #1b1d24;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
@@ -132,21 +129,21 @@
 
 .profile-avatar-dropzone {
   position: relative;
-  width: 92px;
-  height: 92px;
+  width: 84px;
+  height: 84px;
   flex: none;
   border-radius: 50%;
-  padding: 3px;
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.05));
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  padding: 2px;
+  background: #23252d;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color 0.18s ease, transform 0.18s ease;
 }
 
 .profile-avatar-dropzone:hover,
 .profile-avatar-dropzone.is-dragging {
-  transform: translateY(-2px);
-  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.55), 0 0 0 2px rgba(135, 147, 255, 0.45);
+  transform: none;
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .profile-avatar-inner {
@@ -157,12 +154,12 @@
   overflow: hidden;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, #323446, #1f2029);
+  background: #23252d;
   color: #f4f5f8;
   font-family: Manrope, sans-serif;
-  font-size: 28px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
+  font-size: 26px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
 }
 
 .profile-avatar-inner img {
@@ -210,13 +207,10 @@
 .profile-hero-name-row h2 {
   margin: 0;
   font-family: Manrope, sans-serif;
-  font-size: 24px;
-  font-weight: 750;
-  letter-spacing: -0.03em;
-  background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.78) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f2f3f7;
 }
 
 .profile-hero-handle {
@@ -377,7 +371,7 @@ a.profile-meta-chip:hover {
 .profile-strength-fill {
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #7f94ff 0%, #b594ff 50%, #7de2b8 100%);
+  background: #d7dce6;
   transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -713,38 +707,35 @@ a.profile-meta-chip:hover {
 .profile-publish-card {
   position: relative;
   overflow: hidden;
-  padding: 32px;
-  border-radius: 24px;
-  background:
-    radial-gradient(ellipse 75% 65% at 0% 0%, rgba(114, 138, 255, 0.16) 0%, transparent 60%),
-    radial-gradient(ellipse 65% 60% at 100% 100%, rgba(164, 114, 224, 0.12) 0%, transparent 60%),
-    linear-gradient(160deg, #1b1c22 0%, #131418 100%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 24px 60px rgba(0, 0, 0, 0.45);
+  padding: 28px;
+  border-radius: 16px;
+  background: #15161b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .profile-publish-header {
   display: flex;
   align-items: center;
-  gap: 22px;
-  padding-bottom: 24px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 16px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .profile-publish-avatar {
-  width: 84px;
-  height: 84px;
+  width: 64px;
+  height: 64px;
   flex: none;
-  border-radius: 22px;
+  border-radius: 14px;
   overflow: hidden;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, #35384c, #222430);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #23252d;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   color: #f4f5f8;
   font-family: Manrope, sans-serif;
-  font-size: 26px;
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 750;
 }
 
 .profile-publish-avatar img {
@@ -756,43 +747,44 @@ a.profile-meta-chip:hover {
 .profile-publish-title h2 {
   margin: 0;
   font-family: Manrope, sans-serif;
-  font-size: 26px;
-  font-weight: 750;
-  letter-spacing: -0.03em;
-  color: #f8f9fc;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f2f3f7;
 }
 
 .profile-publish-title p {
-  margin: 5px 0 0;
-  color: #b7bac6;
-  font-size: 13.5px;
+  margin: 4px 0 0;
+  color: #9aa0b2;
+  font-size: 12.5px;
+  font-weight: 550;
 }
 
 .profile-publish-bio {
-  margin: 22px 0;
-  color: #dcdee6;
-  font-size: 14px;
-  line-height: 1.7;
+  margin: 18px 0;
+  color: #c3c7d4;
+  font-size: 13px;
+  line-height: 1.65;
   white-space: pre-wrap;
 }
 
 .profile-publish-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 20px;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 .profile-publish-detail {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 11px 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.03);
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
   border: 1px solid rgba(255, 255, 255, 0.06);
-  color: #d6d8e1;
-  font-size: 12px;
+  color: #c6cad6;
+  font-size: 11.5px;
   min-width: 0;
 }
 
@@ -805,10 +797,10 @@ a.profile-meta-chip:hover {
 .profile-publish-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 /* AI Context & Data Management Panels */
