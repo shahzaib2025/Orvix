@@ -86,14 +86,15 @@ function ensureWindowsNotificationShortcuts({ app, shell, appUserModelId, toastA
     if (typeof iconPath !== 'string' || !fs.existsSync(iconPath)) {
       return { updated: 0, created: false, skipped: false, errors: ['The Orvix icon is unavailable for the development notification shortcut.'] };
     }
-    // Keep the development app identity distinct from Electron and the
-    // installed app. Put the shortcut directly in Programs so Windows indexes
-    // this AUMID against the Orvix name and icon instead of an Electron entry.
-    const shortcut = path.win32.join(userRoot, 'Orvix.lnk');
+    // Keep development shortcuts in their own folder. Writing `Orvix.lnk` at
+    // the Programs root collides with the installed app's NSIS shortcut, so a
+    // dev launch could silently repoint the user's Start Menu entry at Electron.
+    const directory = path.win32.join(userRoot, 'Orvix Development');
+    const shortcut = path.win32.join(directory, 'Orvix Notifications.lnk');
     const args = `"${path.win32.resolve(entryPath)}"`;
     const errors = [];
     try {
-      fs.mkdirSync(userRoot, { recursive: true });
+      fs.mkdirSync(directory, { recursive: true });
       // Electron can stamp the running AUMID onto an existing generic
       // Electron.lnk. Move that link back to Electron's executable identity
       // before registering Orvix, otherwise Windows may pick its Electron
@@ -191,7 +192,7 @@ function ensureWindowsTaskbarShortcut({ app, shell, appUserModelId, iconPath, pl
   const target = app.getPath('exe');
   const userRoot = startMenuRoots(env)[0];
   if (!userRoot) return { updated: 0, created: false, skipped: false, errors: ['The user Start Menu path is unavailable.'] };
-  const directory = path.win32.join(userRoot, 'Orvix');
+  const directory = path.win32.join(userRoot, 'Orvix Development');
   const shortcut = path.win32.join(directory, 'Orvix Development.lnk');
   const args = `"${path.win32.resolve(entryPath)}"`;
   try {

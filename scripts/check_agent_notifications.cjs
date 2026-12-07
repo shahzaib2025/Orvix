@@ -364,8 +364,8 @@ test('development launches register a branded Start Menu shortcut for Windows to
   assert.equal(writes.length, 3);
   assert.equal(path.win32.basename(writes[0].link), 'Electron.lnk');
   assert.equal(writes[0].details.appUserModelId, options.app.getPath('exe'), 'the generic Electron shortcut must not claim Orvix notifications');
-  assert.equal(path.win32.basename(writes[1].link), 'Orvix.lnk');
-  assert.equal(path.win32.dirname(writes[1].link), path.win32.join(options.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs'));
+  assert.equal(path.win32.basename(writes[1].link), 'Orvix Notifications.lnk');
+  assert.equal(path.win32.dirname(writes[1].link), path.win32.join(options.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Orvix Development'));
   assert.equal(writes[1].details.target, options.app.getPath('exe'));
   assert.equal(writes[1].details.args, '"C:\\Users\\HP\\Desktop\\Orvix-Project-v2\\electron\\main.cjs"');
   assert.equal(writes[1].details.appUserModelId, options.appUserModelId);
