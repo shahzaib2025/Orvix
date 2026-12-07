@@ -27,8 +27,8 @@ const ALLOWLIST = new Set([
 
 const PATTERNS = [
   { name: 'Google API key', re: /AIza[0-9A-Za-z_-]{35}/g },
-  { name: 'Groq API key', re: /gsk_[0-9A-Za-z]{20,}/g },
-  { name: 'OpenAI-style key', re: /sk-[0-9A-Za-z_-]{24,}/g },
+  { name: 'Groq API key', re: /(?<![A-Za-z0-9])gsk_[0-9A-Za-z]{20,}/g },
+  { name: 'OpenAI-style key', re: /(?<![A-Za-z0-9])sk-[0-9A-Za-z_-]{24,}/g },
   { name: 'GitHub token', re: /(?:ghp_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{30,})/g },
   { name: 'AWS access key', re: /AKIA[0-9A-Z]{16}/g },
   { name: 'Slack token', re: /xox[baprs]-[0-9A-Za-z-]{10,}/g },
