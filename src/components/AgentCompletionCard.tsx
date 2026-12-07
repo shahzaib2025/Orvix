@@ -1,7 +1,6 @@
-import { useState } from "react";
 import { ChevronDown, FileCode2 } from "lucide-react";
 import type { TaskPresentation } from "./agentTaskPresentation";
-import { completionCardVisible, completionEvidence } from "./agentTaskPresentation";
+import { completionCardVisible, completionDetailsAvailable, completionEvidence } from "./agentTaskPresentation";
 import AgentTurnFacts from "./AgentTurnFacts";
 import { useTimelinePreferences } from "./timelinePreferences";
 import type { TimelinePreferences } from "./timelinePreferences";
